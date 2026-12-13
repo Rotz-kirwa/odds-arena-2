@@ -1,0 +1,69 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { motion } from "framer-motion";
+import { ArrowRight, ShieldCheck, Check } from "lucide-react";
+import { PLANS, IMG } from "../data/mock";
+import { Reveal } from "../components/Bits";
+import { SportBadge, toneOf } from "../components/SportIcons";
+import { TrustBar, CtaBanner } from "../components/Layout";
+
+const PlanCard = ({ p, i }) => {
+  const solid = p.tone === "solid";
+  const t = toneOf(solid ? "green" : p.tone);
+  return (
+    <Reveal delay={i * 0.08} className="h-full">
+      <motion.div whileHover={{ y: -8 }} transition={{ duration: 0.35 }} data-testid={`plan-card-${p.id}`}
+        className={`relative h-full flex flex-col rounded-[14px] px-6 pt-7 pb-6 ${solid ? "bg-gradient-to-b from-[#0b1a10] to-[#07100b] border-2 border-[var(--green)] shadow-[0_0_50px_-15px_rgba(46,219,75,.55)]" : "panel"}`}>
+        {p.badge && <span className="absolute -top-3 left-1/2 -translate-x-1/2 bg-[var(--green-deep)] text-black text-[11px] font-bold px-4 py-1 [clip-path:polygon(8%_0,92%_0,100%_100%,0_100%)]">{p.badge}</span>}
+        <div className="flex justify-center"><SportBadge kind={p.icon} tone={solid ? "green" : p.tone} size={64} /></div>
+        <h3 className="font-display text-2xl font-bold text-center mt-4 leading-tight">{p.title}<span className="block" style={{ color: t.c }}>{p.subTitle || "Predictions"}</span></h3>
+        <p className="text-center text-sm text-zinc-300 mt-1">{p.sub}</p>
+        <div className="border-t border-white/10 my-5" />
+        <div className="text-center whitespace-nowrap"><span className="text-lg font-semibold">KSh </span><span className="font-display text-[44px] font-bold" style={{ color: t.c }}>{p.price}</span><span className="ml-1 text-sm" style={{ color: t.c }}>{p.per}</span></div>
+        {p.save && <div className="flex justify-center mt-2"><span className="text-sm text-green bg-[var(--green)]/15 rounded px-3 py-1">{p.save}</span></div>}
+        <ul className="mt-6 space-y-2.5 flex-1">
+          {p.features.map((f) => <li key={f} className="flex items-center gap-3 text-sm text-zinc-200"><span className="w-[18px] h-[18px] rounded-full flex items-center justify-center shrink-0" style={{ border: `1.5px solid ${t.c}` }}><Check size={11} color={t.c} strokeWidth={3} /></span>{f}</li>)}
+        </ul>
+        <Link to="/join" data-testid={`plan-cta-${p.id}`} className={`mt-7 rounded-md py-3 flex items-center justify-center gap-3 text-[15px] transition-[gap,background-color,transform] duration-300 hover:gap-5 ${solid ? "btn-green" : "hover:bg-white/5"}`} style={solid ? {} : { color: t.c, border: `1px solid ${t.c}` }}>
+          Get Started <ArrowRight size={18} />
+        </Link>
+      </motion.div>
+    </Reveal>
+  );
+};
+
+export default function PricingPage() {
+  const [tab, setTab] = useState("daily");
+  const plans = tab === "daily" ? PLANS : PLANS.filter((p) => p.group === "all");
+  return (
+    <div data-testid="pricing-page" className="pb-24">
+      <section className="relative overflow-hidden grain">
+        <motion.img initial={{ x: -60, opacity: 0 }} animate={{ x: 0, opacity: 0.85 }} transition={{ duration: 1.4 }} src={IMG.footballer} alt="" className="hidden md:block absolute left-0 top-0 w-[30%] max-w-[440px] img-vignette" />
+        <motion.img initial={{ x: 60, opacity: 0 }} animate={{ x: 0, opacity: 0.85 }} transition={{ duration: 1.4 }} src={IMG.basketballer} alt="" className="hidden md:block absolute right-0 top-0 w-[30%] max-w-[440px] img-vignette" />
+        <img src={IMG.footballer} alt="" className="md:hidden absolute inset-0 w-full h-full object-cover opacity-25" />
+        <div className="relative max-w-[1480px] mx-auto px-4 pt-14 pb-10 text-center">
+          <h1 className="font-display font-black text-5xl sm:text-6xl lg:text-7xl tracking-tight overflow-hidden">
+            <motion.span className="inline-block" initial={{ y: "100%" }} animate={{ y: 0 }} transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}>PRICING <span className="text-green">PLANS</span></motion.span>
+          </h1>
+          <p className="text-zinc-200 mt-5 text-base sm:text-lg max-w-xl mx-auto">Choose the perfect plan to boost your wins with our AI-powered predictions. Accurate. Reliable. Profitable.</p>
+          <div className="inline-flex panel !rounded-full p-1 mt-8 relative" data-testid="pricing-toggle">
+            {[["daily", "Daily Plans"], ["all", "All-Access Plans"]].map(([k, l]) => (
+              <button key={k} onClick={() => setTab(k)} data-testid={`pricing-tab-${k}`} className={`relative px-7 sm:px-10 py-3 rounded-full text-[15px] transition-colors ${tab === k ? "text-black font-semibold" : "text-zinc-200"}`}>
+                {tab === k && <motion.span layoutId="pricing-pill" className="absolute inset-0 bg-[var(--green)] rounded-full" transition={{ type: "spring", stiffness: 300, damping: 28 }} />}
+                <span className="relative">{l}</span>
+              </button>
+            ))}
+          </div>
+          <div className="mt-4 text-zinc-300 text-sm flex items-center justify-center gap-2"><ShieldCheck size={16} className="text-green" />Secure payments • Cancel anytime</div>
+        </div>
+      </section>
+      <div className="max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-10">
+        <div className={`grid gap-5 ${tab === "daily" ? "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5" : "sm:grid-cols-2 max-w-3xl mx-auto"}`} data-testid="plans-grid">
+          {plans.map((p, i) => <PlanCard key={p.id} p={p} i={i} />)}
+        </div>
+        <div className="mt-8"><TrustBar /></div>
+        <div className="mt-6"><CtaBanner /></div>
+      </div>
+    </div>
+  );
+}

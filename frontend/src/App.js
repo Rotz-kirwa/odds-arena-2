@@ -1,56 +1,34 @@
-import { useEffect } from "react";
 import "@/App.css";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
-import axios from "axios";
-import { HOME } from "@/constants/testIds";
-
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
-const API = `${BACKEND_URL}/api`;
-
-const Home = () => {
-  const helloWorldApi = async () => {
-    try {
-      const response = await axios.get(`${API}/`);
-      console.log(response.data.message);
-    } catch (e) {
-      console.error(e, `errored out requesting / api`);
-    }
-  };
-
-  useEffect(() => {
-    helloWorldApi();
-  }, []);
-
-  return (
-    // The marker attribute below lets the platform probe detect the stock splash — remove it with this page
-    <div data-emergent-splash>
-      <header className="App-header">
-        <a
-          data-testid={HOME.emergentLink}
-          className="App-link"
-          href="https://emergent.sh"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <img src="https://avatars.githubusercontent.com/in/1201222?s=120&u=2686cf91179bbafbc7a71bfbc43004cf9ae1acea&v=4" />
-        </a>
-        <p className="mt-5">Building something incredible ~!</p>
-      </header>
-    </div>
-  );
-};
+import { Toaster } from "./components/ui/sonner";
+import Layout from "./components/Layout";
+import HomePage from "./pages/Home";
+import PredictionsPage from "./pages/Predictions";
+import JackpotsPage from "./pages/Jackpots";
+import ResultsPage from "./pages/Results";
+import PricingPage from "./pages/Pricing";
+import AboutPage from "./pages/About";
+import BlogPage from "./pages/Blog";
+import AuthPage from "./pages/Auth";
 
 function App() {
   return (
-    <div className="App">
-      <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<Home />}>
-            <Route index element={<Home />} />
-          </Route>
-        </Routes>
-      </BrowserRouter>
-    </div>
+    <BrowserRouter>
+      <Routes>
+        <Route element={<Layout />}>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/predictions" element={<PredictionsPage />} />
+          <Route path="/jackpots" element={<JackpotsPage />} />
+          <Route path="/results" element={<ResultsPage />} />
+          <Route path="/pricing" element={<PricingPage />} />
+          <Route path="/about" element={<AboutPage />} />
+          <Route path="/blog" element={<BlogPage />} />
+        </Route>
+        <Route path="/login" element={<AuthPage mode="login" />} />
+        <Route path="/join" element={<AuthPage mode="join" />} />
+      </Routes>
+      <Toaster theme="dark" position="top-center" />
+    </BrowserRouter>
   );
 }
 
