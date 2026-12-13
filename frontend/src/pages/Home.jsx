@@ -4,6 +4,7 @@ import { motion, useScroll, useTransform, useMotionValue, useSpring } from "fram
 import Marquee from "react-fast-marquee";
 import { ArrowRight, Target, Shield, Trophy, CalendarDays, Brain, LineChart, BellRing, Gift } from "lucide-react";
 import { IMG, FOOTBALL } from "../data/mock";
+import { useApi } from "../lib/api";
 import { Reveal, TeamBadge, Flag, SectionEyebrow } from "../components/Bits";
 import { SportBadge, toneOf } from "../components/SportIcons";
 import { TrustBar, CtaBanner } from "../components/Layout";
@@ -124,14 +125,18 @@ const EditorialMarquee = () => (
   </div>
 );
 
-const TopMatches = () => (
+const TopMatches = () => {
+  const { data } = useApi("/matches?sport=football", { items: FOOTBALL });
+  const list = (Array.isArray(data?.items) ? data.items : []).slice().sort((a, b) => b.conf - a.conf).slice(0, 5);
+  return (
   <Reveal className="panel p-4 sm:p-8" data-testid="top-matches">
     <div className="flex items-center justify-between pb-5 border-b border-white/10">
       <h2 className="flex items-center gap-4 font-display text-xl sm:text-2xl font-bold"><CalendarDays className="text-green" />Today's Top Matches</h2>
       <Link to="/predictions" data-testid="top-matches-view-all" className="text-green text-[15px] inline-flex items-center gap-3 hover:gap-4 transition-[gap]"><span className="hidden sm:inline">View All Predictions</span><span className="sm:hidden">View All</span><ArrowRight size={18} /></Link>
     </div>
-    {FOOTBALL.slice(0, 5).map((m, i) => (
-      <motion.div key={m.id} initial={{ opacity: 0, x: -16 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} transition={{ delay: i * 0.07, duration: 0.6 }}
+    {list.map((m, i) => (
+      <Link to={`/match/${m.id}`} key={m.id} className="block">
+      <motion.div initial={{ opacity: 0, x: -16 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} transition={{ delay: i * 0.07, duration: 0.6 }}
         data-testid={`top-match-${m.id}`} className="grid grid-cols-[1fr_auto] md:grid-cols-[1.3fr_1fr_90px_1fr_220px] items-center gap-3 md:gap-6 py-4 border-b border-white/[0.06] last:border-0 hover:bg-white/[0.02] transition-colors rounded-lg md:px-2">
         <div className="col-span-2 md:col-span-1 flex items-center gap-3 text-zinc-300 md:text-white text-sm md:text-base"><Flag code={m.flag} />{m.league}</div>
         <div className="col-span-2 md:contents">
@@ -143,12 +148,14 @@ const TopMatches = () => (
         </div>
         <div className="col-span-2 md:col-span-1 flex items-center justify-between bg-white/[0.03] rounded-lg px-4 py-2.5">
           <div className="text-sm leading-tight">{m.pick === "1" ? m.home : m.pick === "2" ? m.away : "Draw / Double"}<div className="text-green">{m.pick === "X" ? "Pick X" : m.pick === "1" || m.pick === "2" ? "Win" : m.pick}</div></div>
-          <span className="font-display text-xl font-bold text-green bg-[var(--green)]/10 ring-1 ring-[var(--green)]/30 rounded-md px-4 py-1.5">{m.odds.toFixed(2)}</span>
+          <span className="font-display text-xl font-bold text-green bg-[var(--green)]/10 ring-1 ring-[var(--green)]/30 rounded-md px-4 py-1.5">{Number(m.odds).toFixed(2)}</span>
         </div>
       </motion.div>
+      </Link>
     ))}
   </Reveal>
-);
+  );
+};
 
 const HowItWorks = () => (
   <section className="mt-24" data-testid="how-it-works">

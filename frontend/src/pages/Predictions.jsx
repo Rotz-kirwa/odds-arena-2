@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
-import { useSearchParams, Link } from "react-router-dom";
+import { useSearchParams, Link, useNavigate } from "react-router-dom";
+import { useApi, dateTabs } from "../lib/api";
 import { motion } from "framer-motion";
 import { PlayCircle, CalendarDays, Star, ChevronRight, ChevronDown, LayoutGrid, Trophy, Flame, History, Crown } from "lucide-react";
-import { SPORT_DATA, DATES, LEAGUES, IMG, FOOTBALL } from "../data/mock";
+import { SPORT_DATA, LEAGUES, IMG } from "../data/mock";
 import { Flag, TeamBadge, ConfidenceRing, Reveal } from "../components/Bits";
 import { FootballIcon, BasketballIcon } from "../components/SportIcons";
 import { TrustBar } from "../components/Layout";
@@ -10,7 +11,7 @@ import { ShieldCheck, Zap, Award, Headphones, Lock } from "lucide-react";
 
 const SPORT_TABS = [["football", "Football", 126, FootballIcon, "#2edb4b"], ["basketball", "Basketball", 48, BasketballIcon, "#ff7a1a"], ["jackpots", "Jackpots", 16, Trophy, "#f6c419"]];
 
-const Sidebar = ({ sport, setSport, all }) => (
+const Sidebar = ({ sport, setSport, all, dayText }) => (
   <aside className="hidden lg:block w-[230px] shrink-0 space-y-6" data-testid="predictions-sidebar">
     <div>
       <div className="text-xs tracking-[0.2em] text-zinc-400 mb-3">PREDICTIONS</div>
@@ -26,7 +27,7 @@ const Sidebar = ({ sport, setSport, all }) => (
     </div>
     <div className="border-t border-white/10 pt-5 space-y-4 text-sm">
       <div className="text-xs tracking-[0.2em] text-zinc-400">FILTERS</div>
-      {[["Date", "Today, 19 May"], ["Leagues", "All Leagues"], ["Sort By", "Start Time"]].map(([l, v], i) => (
+      {[["Date", dayText], ["Leagues", "All Leagues"], ["Sort By", "Start Time"]].map(([l, v], i) => (
         <div key={l}>
           <div className="text-zinc-200 mb-2">{l}</div>
           <button data-testid={`filter-${l.toLowerCase().replace(" ", "-")}`} className="w-full panel flex items-center justify-between px-3 py-3 text-[13px] hover:border-[var(--green)]/40 transition-colors">{v}<ChevronDown size={16} /></button>
@@ -54,10 +55,11 @@ const Sidebar = ({ sport, setSport, all }) => (
   </aside>
 );
 
-const Row = ({ m, fav, onFav, i }) => (
+const Row = ({ m, fav, onFav, i, onOpen }) => (
   <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04, duration: 0.45 }} data-testid={`prediction-row-${m.id}`}
-    className="grid grid-cols-[28px_1fr_auto] md:grid-cols-[28px_140px_1fr_70px_90px_80px_20px] items-center gap-x-3 gap-y-2 px-3 md:px-5 py-4 border-b border-white/[0.06] hover:bg-white/[0.025] transition-colors">
-    <button onClick={onFav} data-testid={`fav-btn-${m.id}`} aria-label="Favourite" className="transition-transform active:scale-75"><Star size={18} className={fav ? "fill-[var(--gold)] text-gold" : "text-zinc-400"} /></button>
+    role="button" tabIndex={0} onClick={onOpen} onKeyDown={(e) => e.key === "Enter" && onOpen()}
+    className="cursor-pointer grid grid-cols-[28px_1fr_auto] md:grid-cols-[28px_140px_1fr_70px_90px_80px_20px] items-center gap-x-3 gap-y-2 px-3 md:px-5 py-4 border-b border-white/[0.06] hover:bg-white/[0.025] transition-colors">
+    <button onClick={(e) => { e.stopPropagation(); onFav(); }} data-testid={`fav-btn-${m.id}`} aria-label="Favourite" className="transition-transform active:scale-75"><Star size={18} className={fav ? "fill-[var(--gold)] text-gold" : "text-zinc-400"} /></button>
     <div className="flex items-center gap-2.5 text-sm"><Flag code={m.flag} /><span className="leading-tight">{m.league}</span><span className="md:hidden text-zinc-400 ml-auto">{m.time}</span></div>
     <div className="col-span-3 md:col-span-1 row-start-2 md:row-start-auto grid grid-cols-[1fr_24px_1fr] items-center gap-2 text-[14px]">
       <span className="flex items-center justify-end gap-2 text-right"><span className="leading-tight">{m.home}</span><TeamBadge name={m.home} size={28} /></span>
@@ -73,14 +75,14 @@ const Row = ({ m, fav, onFav, i }) => (
   </motion.div>
 );
 
-const RightRail = () => (
+const RightRail = ({ stats, picks }) => (
   <aside className="w-full xl:w-[290px] shrink-0 grid sm:grid-cols-2 xl:grid-cols-1 gap-5 content-start" data-testid="predictions-right-rail">
     <div className="panel p-5 text-center">
       <div className="text-left font-display font-bold text-lg">AI Accuracy</div>
-      <div className="my-4 flex justify-center"><ConfidenceRing value={90} size={110} stroke={7} /></div>
+      <div className="my-4 flex justify-center" data-testid="rail-accuracy"><ConfidenceRing value={stats?.accuracy ?? 90} size={110} stroke={7} /></div>
       <div className="font-semibold">Overall Accuracy</div><div className="text-green text-sm">Last 30 Days</div>
       <div className="grid grid-cols-3 mt-5 text-center">
-        {[["WON", 215, "text-green"], ["LOST", 24, "text-red-500"], ["PENDING", 12, "text-gold"]].map(([l, v, c]) => <div key={l}><div className="text-[11px] text-zinc-400">{l}</div><div className={`font-display text-2xl font-bold ${c}`}>{v}</div></div>)}
+        {[["WON", stats?.won ?? 215, "text-green"], ["LOST", stats?.lost ?? 24, "text-red-500"], ["PENDING", stats?.pending ?? 12, "text-gold"]].map(([l, v, c]) => <div key={l}><div className="text-[11px] text-zinc-400">{l}</div><div className={`font-display text-2xl font-bold ${c}`}>{v}</div></div>)}
       </div>
       <Link to="/results" data-testid="view-performance-btn" className="block mt-4 btn-ghost rounded-lg py-2.5 text-sm">View Performance</Link>
     </div>
@@ -90,12 +92,12 @@ const RightRail = () => (
     </div>
     <div className="panel p-5">
       <div className="flex justify-between items-center mb-3"><span className="font-display font-bold text-lg">Today's Top Picks</span><span className="text-green text-sm">View All</span></div>
-      {[FOOTBALL[0], FOOTBALL[3], FOOTBALL[1]].map((m, i) => (
-        <div key={m.id} className="flex items-center gap-3 py-2.5 text-xs border-b border-white/5 last:border-0">
+      {picks.map((m, i) => (
+        <Link to={`/match/${m.id}`} key={m.id} data-testid={`top-pick-${i}`} className="hover:bg-white/[0.03] flex items-center gap-3 py-2.5 text-xs border-b border-white/5 last:border-0">
           <span className="text-zinc-400 w-3">{i + 1}</span><TeamBadge name={m.home} size={24} />
           <div className="flex-1 leading-tight"><div className="text-[13px]">{m.home} vs {m.away}</div><div className="text-zinc-400">{m.time}</div></div>
           <span className="text-green font-bold text-base">{m.pick}</span><span className="text-green w-9 text-right">{m.conf}%</span>
-        </div>
+        </Link>
       ))}
     </div>
     <div className="panel relative overflow-hidden p-5">
@@ -111,20 +113,22 @@ export default function PredictionsPage() {
   const [params, setParams] = useSearchParams();
   const sport = SPORT_DATA[params.get("sport")] ? params.get("sport") : "football";
   const setSport = (s) => setParams(s ? { sport: s } : {});
+  const nav = useNavigate();
+  const tabs = useMemo(dateTabs, []);
   const [day, setDay] = useState(1);
   const [favs, setFavs] = useState({});
   const [count, setCount] = useState(8);
-  const rows = useMemo(() => {
-    const base = SPORT_DATA[sport];
-    const shift = day % base.length;
-    return [...base.slice(shift), ...base.slice(0, shift)];
-  }, [sport, day]);
+  const fallback = useMemo(() => ({ items: SPORT_DATA[sport], counts: null }), [sport]);
+  const { data, loading } = useApi(`/matches?sport=${sport}&date=${tabs[day].iso}`, fallback);
+  const { data: stats } = useApi("/stats", null);
+  const rows = Array.isArray(data?.items) ? data.items : [];
+  const picks = [...rows].sort((a, b) => b.conf - a.conf).slice(0, 3);
 
   return (
     <div className="max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-10 py-8 sm:py-10 pb-28" data-testid="predictions-page">
       <div className="flex flex-col xl:flex-row gap-7">
         <div className="flex gap-7 flex-1 min-w-0">
-          <Sidebar sport={sport} setSport={setSport} all={!params.get("sport")} />
+          <Sidebar sport={sport} setSport={setSport} all={!params.get("sport")} dayText={`${tabs[day].name}, ${tabs[day].label}`} />
           <div className="flex-1 min-w-0">
             <div className="flex items-start justify-between gap-4">
               <div>
@@ -135,8 +139,8 @@ export default function PredictionsPage() {
             </div>
 
             <div className="panel mt-6 flex items-stretch overflow-x-auto no-scrollbar" data-testid="date-tabs">
-              {DATES.map(([d, n], i) => (
-                <button key={d} onClick={() => setDay(i)} data-testid={`date-tab-${i}`} className={`relative px-5 py-4 text-center shrink-0 flex-1 min-w-[92px] transition-colors ${day === i ? "text-green" : "text-zinc-200 hover:text-white"}`}>
+              {tabs.map(({ name: d, label: n }, i) => (
+                <button key={d} onClick={() => { setDay(i); setCount(8); }} data-testid={`date-tab-${i}`} className={`relative px-5 py-4 text-center shrink-0 flex-1 min-w-[92px] transition-colors ${day === i ? "text-green" : "text-zinc-200 hover:text-white"}`}>
                   <div className="text-[15px]">{d}</div><div className={`text-sm ${day === i ? "text-green" : "text-zinc-400"}`}>{n}</div>
                   {day === i && <motion.span layoutId="date-underline" className="absolute bottom-0 left-4 right-4 h-[2px] bg-[var(--green)]" />}
                 </button>
@@ -147,7 +151,7 @@ export default function PredictionsPage() {
             <div className="flex gap-2 mt-5 overflow-x-auto no-scrollbar" data-testid="sport-tabs">
               {SPORT_TABS.map(([k, l, n, I, c]) => (
                 <button key={k} onClick={() => { setSport(k); setCount(8); }} data-testid={`sport-tab-${k}`} className={`relative flex items-center gap-2.5 px-6 py-3.5 rounded-t-xl text-[15px] shrink-0 transition-colors ${sport === k ? "bg-[var(--green)]/10 text-green" : "panel !rounded-b-none text-zinc-200 hover:text-white"}`}>
-                  <I size={19} color={c} /> {l} <span className="text-zinc-400">({n})</span>
+                  <I size={19} color={c} /> {l} <span className="text-zinc-400">({data?.counts?.[k] ?? n})</span>
                   {sport === k && <motion.span layoutId="sport-underline" className="absolute inset-x-0 bottom-0 h-[2px] bg-[var(--green)]" />}
                 </button>
               ))}
@@ -157,14 +161,16 @@ export default function PredictionsPage() {
               <div className="hidden md:grid grid-cols-[28px_140px_1fr_70px_90px_80px_20px] gap-x-3 px-5 py-4 text-xs tracking-[0.12em] text-zinc-400 border-b border-white/10">
                 <span /><span>LEAGUE</span><span className="text-center">MATCH</span><span>TIME</span><span className="text-center">PREDICTION</span><span className="text-center">CONFIDENCE</span><span />
               </div>
-              {rows.slice(0, count).map((m, i) => <Row key={`${m.id}-${day}`} m={m} i={i} fav={!!favs[m.id]} onFav={() => setFavs((f) => ({ ...f, [m.id]: !f[m.id] }))} />)}
+              {loading && <div className="p-10 text-center text-zinc-400" data-testid="predictions-loading">Loading matches…</div>}
+              {!loading && rows.length === 0 && <div className="p-10 text-center text-zinc-400">No matches for this day.</div>}
+              {!loading && rows.slice(0, count).map((m, i) => <Row key={m.id} m={m} i={i} onOpen={() => nav(`/match/${m.id}`)} fav={!!favs[m.id]} onFav={() => setFavs((f) => ({ ...f, [m.id]: !f[m.id] }))} />)}
               <div className="p-4 flex justify-center">
                 <button data-testid="load-more-btn" disabled={count >= rows.length} onClick={() => setCount((c) => c + 4)} className="btn-ghost rounded-lg px-16 sm:px-24 py-3 text-sm flex items-center gap-2 disabled:opacity-40">{count >= rows.length ? "All matches loaded" : "Load More Matches"} <ChevronDown size={15} /></button>
               </div>
             </div>
           </div>
         </div>
-        <RightRail />
+        <RightRail stats={stats} picks={picks} />
       </div>
       <Reveal className="mt-8"><TrustBar items={[[ShieldCheck, "90% Accuracy", "Proven AI track record"], [Zap, "Instant Delivery", "Predictions delivered daily"], [Award, "Expert Analysis", "AI + Expert insights"], [Headphones, "24/7 Support", "We're here to help"], [Lock, "Secure Payments", "100% safe & secure"]]} /></Reveal>
     </div>

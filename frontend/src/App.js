@@ -10,6 +10,7 @@ import PricingPage from "./pages/Pricing";
 import AboutPage from "./pages/About";
 import BlogPage from "./pages/Blog";
 import AuthPage from "./pages/Auth";
+import MatchPage from "./pages/Match";
 
 function App() {
   return (
@@ -23,6 +24,7 @@ function App() {
           <Route path="/pricing" element={<PricingPage />} />
           <Route path="/about" element={<AboutPage />} />
           <Route path="/blog" element={<BlogPage />} />
+          <Route path="/match/:id" element={<MatchPage />} />
         </Route>
         <Route path="/login" element={<AuthPage mode="login" />} />
         <Route path="/join" element={<AuthPage mode="join" />} />

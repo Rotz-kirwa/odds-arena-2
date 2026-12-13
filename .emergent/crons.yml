@@ -1,0 +1,9 @@
+crons:
+  - name: daily-refresh
+    description: "Adds new fixtures and odds and settles yesterday's results every day at 05:00 Nairobi time"
+    cron: "0 5 * * *"
+    timezone: "Africa/Nairobi"
+    endpoint: "{{BASE_URL}}/api/cron/daily-refresh"
+    method: POST
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    enabled: true

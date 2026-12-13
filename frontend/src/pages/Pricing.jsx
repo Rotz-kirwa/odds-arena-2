@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { PayDialog } from "../components/PayDialog";
 import { motion } from "framer-motion";
 import { ArrowRight, ShieldCheck, Check } from "lucide-react";
 import { PLANS, IMG } from "../data/mock";
@@ -7,7 +7,7 @@ import { Reveal } from "../components/Bits";
 import { SportBadge, toneOf } from "../components/SportIcons";
 import { TrustBar, CtaBanner } from "../components/Layout";
 
-const PlanCard = ({ p, i }) => {
+const PlanCard = ({ p, i, onPick }) => {
   const solid = p.tone === "solid";
   const t = toneOf(solid ? "green" : p.tone);
   return (
@@ -24,9 +24,9 @@ const PlanCard = ({ p, i }) => {
         <ul className="mt-6 space-y-2.5 flex-1">
           {p.features.map((f) => <li key={f} className="flex items-center gap-3 text-sm text-zinc-200"><span className="w-[18px] h-[18px] rounded-full flex items-center justify-center shrink-0" style={{ border: `1.5px solid ${t.c}` }}><Check size={11} color={t.c} strokeWidth={3} /></span>{f}</li>)}
         </ul>
-        <Link to="/join" data-testid={`plan-cta-${p.id}`} className={`mt-7 rounded-md py-3 flex items-center justify-center gap-3 text-[15px] transition-[gap,background-color,transform] duration-300 hover:gap-5 ${solid ? "btn-green" : "hover:bg-white/5"}`} style={solid ? {} : { color: t.c, border: `1px solid ${t.c}` }}>
+        <button type="button" onClick={() => onPick(p)} data-testid={`plan-cta-${p.id}`} className={`mt-7 rounded-md py-3 flex items-center justify-center gap-3 text-[15px] transition-[gap,background-color,transform] duration-300 hover:gap-5 ${solid ? "btn-green" : "hover:bg-white/5"}`} style={solid ? {} : { color: t.c, border: `1px solid ${t.c}` }}>
           Get Started <ArrowRight size={18} />
-        </Link>
+        </button>
       </motion.div>
     </Reveal>
   );
@@ -34,6 +34,7 @@ const PlanCard = ({ p, i }) => {
 
 export default function PricingPage() {
   const [tab, setTab] = useState("daily");
+  const [picked, setPicked] = useState(null);
   const plans = tab === "daily" ? PLANS : PLANS.filter((p) => p.group === "all");
   return (
     <div data-testid="pricing-page" className="pb-24">
@@ -59,11 +60,12 @@ export default function PricingPage() {
       </section>
       <div className="max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-10">
         <div className={`grid gap-5 ${tab === "daily" ? "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5" : "sm:grid-cols-2 max-w-3xl mx-auto"}`} data-testid="plans-grid">
-          {plans.map((p, i) => <PlanCard key={p.id} p={p} i={i} />)}
+          {plans.map((p, i) => <PlanCard key={p.id} p={p} i={i} onPick={setPicked} />)}
         </div>
         <div className="mt-8"><TrustBar /></div>
         <div className="mt-6"><CtaBanner /></div>
       </div>
+      <PayDialog plan={picked} onClose={() => setPicked(null)} />
     </div>
   );
 }
