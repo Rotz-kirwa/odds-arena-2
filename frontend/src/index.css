@@ -33,7 +33,9 @@
 
 @layer base {
   * { @apply border-border; }
-  html { background: #050807; }
+  html { background: #050807; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+  button, a { touch-action: manipulation; }
+  input, select, textarea { font-size: 16px; }
   body {
     @apply bg-background text-foreground;
     font-family: "Figtree", sans-serif;
@@ -74,6 +76,8 @@ html.lenis, html.lenis body { height: auto; }
   transition: border-color .25s, background-color .25s, transform .25s;
 }
 .btn-ghost:hover { border-color: var(--green); background: rgba(46, 219, 75, .06); transform: translateY(-2px); }
+.btn-green:active, .btn-ghost:active { transform: scale(.97); }
+@media (hover: none) { .btn-green:hover, .btn-ghost:hover { transform: none; } }
 
 .grain::after {
   content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .07; mix-blend-mode: overlay;
@@ -81,7 +85,16 @@ html.lenis, html.lenis body { height: auto; }
 }
 .glow-dot { box-shadow: 0 0 10px var(--green); }
 .no-scrollbar::-webkit-scrollbar { display: none; }
+.bg-\[var\(--green\)\]\/10 { background-color: rgba(46, 219, 75, .10); }
+.bg-\[var\(--green\)\]\/12 { background-color: rgba(46, 219, 75, .12); }
+.bg-\[var\(--green\)\]\/15 { background-color: rgba(46, 219, 75, .15); }
+.ring-\[var\(--green\)\]\/25 { --tw-ring-color: rgba(46, 219, 75, .25); }
+.ring-\[var\(--green\)\]\/30 { --tw-ring-color: rgba(46, 219, 75, .30); }
+.hover\:border-\[var\(--green\)\]\/40:hover { border-color: rgba(46, 219, 75, .40); }
+.group:hover .group-hover\:text-\[var\(--green\)\]\/10 { color: rgba(46, 219, 75, .10); }
 .no-scrollbar { scrollbar-width: none; }
+.snap-x { scroll-padding-inline: 16px; overscroll-behavior-x: contain; }
+@media (min-width: 640px) { .snap-x { scroll-padding-inline: 24px; } }
 .img-fade-l { mask-image: linear-gradient(90deg, transparent 0%, #000 28%); -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 28%); }
 .img-fade-b { mask-image: linear-gradient(180deg, #000 60%, transparent 100%); -webkit-mask-image: linear-gradient(180deg, #000 60%, transparent 100%); }
 .img-vignette { mask-image: radial-gradient(ellipse at center, #000 45%, transparent 75%); -webkit-mask-image: radial-gradient(ellipse at center, #000 45%, transparent 75%); }

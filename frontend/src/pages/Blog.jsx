@@ -28,7 +28,7 @@ export default function BlogPage() {
   const [featured, ...rest] = POSTS;
   const list = (cat === "All" ? rest : POSTS.filter((p) => p.cat === cat));
   return (
-    <div className="max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-10 py-12 pb-28" data-testid="blog-page">
+    <div className="max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-10 pt-10 md:pt-12 pb-6 md:pb-28" data-testid="blog-page">
       <SectionEyebrow>The Odds Arena Journal</SectionEyebrow>
       <h1 className="font-display font-black uppercase text-5xl sm:text-6xl lg:text-7xl tracking-tight mt-4 overflow-hidden">
         <motion.span className="block" initial={{ y: "100%" }} animate={{ y: 0 }} transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}>Insights <span className="text-green">& Tips</span></motion.span>

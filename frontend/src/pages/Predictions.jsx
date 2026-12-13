@@ -125,7 +125,7 @@ export default function PredictionsPage() {
   const picks = [...rows].sort((a, b) => b.conf - a.conf).slice(0, 3);
 
   return (
-    <div className="max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-10 py-8 sm:py-10 pb-28" data-testid="predictions-page">
+    <div className="max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-10 pt-6 sm:pt-10 pb-6 md:pb-28" data-testid="predictions-page">
       <div className="flex flex-col xl:flex-row gap-7">
         <div className="flex gap-7 flex-1 min-w-0">
           <Sidebar sport={sport} setSport={setSport} all={!params.get("sport")} dayText={`${tabs[day].name}, ${tabs[day].label}`} />

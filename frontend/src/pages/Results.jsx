@@ -16,7 +16,7 @@ export default function ResultsPage() {
   const list = Array.isArray(data?.items) ? data.items : [];
   const trend = s?.trend?.length ? s.trend : ACCURACY_TREND;
   return (
-    <div className="max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-10 py-10 pb-28" data-testid="results-page">
+    <div className="max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-10 pt-8 md:pt-10 pb-6 md:pb-28" data-testid="results-page">
       <SectionEyebrow>Track record</SectionEyebrow>
       <h1 className="font-display font-black uppercase text-5xl sm:text-6xl tracking-tight mt-4 overflow-hidden">
         <motion.span className="block" initial={{ y: "100%" }} animate={{ y: 0 }} transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}>Our <span className="text-green">Results</span></motion.span>

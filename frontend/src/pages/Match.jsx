@@ -38,7 +38,7 @@ export default function MatchPage() {
   if (!m) return <div className="max-w-[1100px] mx-auto px-4 py-20" data-testid="match-error"><p className="text-zinc-300">{error || "Match not found"}</p><Link to="/predictions" className="text-green mt-4 inline-block">← Back to predictions</Link></div>;
   const settled = m.status === "won" || m.status === "lost";
   return (
-    <div className="max-w-[1100px] mx-auto px-4 sm:px-6 py-8 pb-28" data-testid="match-page">
+    <div className="max-w-[1100px] mx-auto px-4 sm:px-6 pt-6 md:pt-8 pb-6 md:pb-28" data-testid="match-page">
       <Link to={`/predictions?sport=${m.sport}`} data-testid="match-back-link" className="inline-flex items-center gap-2 text-sm text-zinc-300 hover:text-green"><ArrowLeft size={16} />All predictions</Link>
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="panel mt-5 p-6 sm:p-10 relative overflow-hidden grain" data-testid="match-header">
         <div className="flex items-center justify-center gap-2 text-sm text-zinc-300"><Flag code={m.flag} />{m.league}<span className="text-zinc-500">·</span><Clock size={14} />{dayLabel(m.date)}, {m.time}</div>

@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Outlet, useLocation, NavLink, Link } from "react-router-dom";
 import Lenis from "lenis";
 import { Home, FileText, Trophy, BarChart3, User, ShieldCheck, Zap, Lock, Headphones, CircleDollarSign, Users, ArrowRight } from "lucide-react";
+import { motion } from "framer-motion";
 import { Navbar } from "./Navbar";
 import { Logo } from "./Logo";
 import { Reveal } from "./Bits";
@@ -22,10 +23,16 @@ const useSmooth = () => {
 const BottomNav = () => {
   const items = [["Home", "/", Home], ["Predictions", "/predictions", FileText], ["Jackpots", "/jackpots", Trophy], ["Results", "/results", BarChart3], ["Profile", "/login", User]];
   return (
-    <nav className="md:hidden fixed bottom-0 inset-x-0 z-50 bg-[#070b09]/95 backdrop-blur-xl border-t border-white/[0.07] grid grid-cols-5 pb-[env(safe-area-inset-bottom)]" data-testid="mobile-bottom-nav">
+    <nav className="md:hidden fixed bottom-0 inset-x-0 z-50 bg-[#070b09]/90 backdrop-blur-xl border-t border-white/[0.07] grid grid-cols-5 px-1 pb-[env(safe-area-inset-bottom)]" data-testid="mobile-bottom-nav">
       {items.map(([l, to, Icon]) => (
-        <NavLink key={l} to={to} end={to === "/"} data-testid={`bottom-nav-${l.toLowerCase()}`} className={({ isActive }) => `flex flex-col items-center gap-1 py-2.5 text-[12px] transition-colors ${isActive ? "text-green" : "text-zinc-400"}`}>
-          <Icon size={22} /> {l}
+        <NavLink key={l} to={to} end={to === "/"} data-testid={`bottom-nav-${l.toLowerCase()}`} className={({ isActive }) => `relative flex flex-col items-center gap-1 pt-2.5 pb-2 text-[11px] font-medium transition-colors active:scale-90 ${isActive ? "text-green" : "text-zinc-400"}`}>
+          {({ isActive }) => (
+            <>
+              {isActive && <motion.span layoutId="bottom-pill" className="absolute top-0 h-[3px] w-8 rounded-full bg-[var(--green)] shadow-[0_0_12px_var(--green)]" />}
+              <span className={`flex items-center justify-center w-11 h-7 rounded-full transition-colors ${isActive ? "bg-[var(--green)]/12" : ""}`}><Icon size={21} strokeWidth={isActive ? 2.4 : 1.8} /></span>
+              {l}
+            </>
+          )}
         </NavLink>
       ))}
     </nav>
@@ -35,11 +42,11 @@ const BottomNav = () => {
 export const TrustBar = ({ items }) => {
   const def = [[ShieldCheck, "90% Accuracy", "Proven track record"], [Zap, "Instant Delivery", "Predictions delivered daily"], [Lock, "Secure Payment", "100% safe & secure"], [Headphones, "24/7 Support", "We're here to help"], [CircleDollarSign, "Money Back", "7-day guarantee"]];
   return (
-    <Reveal className="panel grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-y-6 px-6 py-6" data-testid="trust-bar">
+    <Reveal className="panel flex md:grid md:grid-cols-3 lg:grid-cols-5 gap-3 md:gap-y-6 p-3 md:px-6 md:py-6 overflow-x-auto no-scrollbar snap-x snap-mandatory" data-testid="trust-bar">
       {(items || def).map(([Icon, t, s], i) => (
-        <div key={t} className={`flex items-center gap-4 lg:justify-center ${i > 0 ? "lg:border-l border-white/10" : ""}`}>
-          <Icon size={34} strokeWidth={1.5} className="text-green shrink-0" />
-          <div><div className="font-semibold text-[15px] sm:text-[17px]">{t}</div><div className="text-[13px] text-zinc-400">{s}</div></div>
+        <div key={t} className={`flex items-center gap-3 md:gap-4 lg:justify-center shrink-0 snap-start min-w-[200px] md:min-w-0 rounded-xl md:rounded-none bg-white/[0.03] md:bg-transparent px-4 py-3 md:p-0 ${i > 0 ? "lg:border-l border-white/10" : ""}`}>
+          <Icon size={30} strokeWidth={1.5} className="text-green shrink-0 md:w-[34px] md:h-[34px]" />
+          <div><div className="font-semibold text-[15px] sm:text-[17px] whitespace-nowrap">{t}</div><div className="text-[13px] text-zinc-400 whitespace-nowrap">{s}</div></div>
         </div>
       ))}
     </Reveal>
@@ -50,7 +57,7 @@ export const CtaBanner = () => (
   <Reveal className="panel relative overflow-hidden flex flex-col md:flex-row md:items-center gap-5 justify-between px-6 sm:px-10 py-6" data-testid="cta-banner">
     <div className="absolute -left-20 top-1/2 -translate-y-1/2 w-72 h-72 rounded-full bg-[var(--green)]/10 blur-3xl" />
     <div className="relative flex items-center gap-5">
-      <span className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[var(--green)]/10 ring-1 ring-[var(--green)]/30 flex items-center justify-center shrink-0"><Users className="text-green" size={28} /></span>
+      <span className="hidden sm:flex w-16 h-16 rounded-full bg-[var(--green)]/10 ring-1 ring-[var(--green)]/30 items-center justify-center shrink-0"><Users className="text-green" size={28} /></span>
       <div>
         <div className="font-display text-lg sm:text-2xl font-bold">Join thousands of smart bettors winning big with Odds Arena!</div>
         <div className="text-zinc-400 text-sm sm:text-base mt-1">Don't just bet. Bet smart. Bet with Odds Arena.</div>
@@ -61,9 +68,9 @@ export const CtaBanner = () => (
 );
 
 const Footer = () => (
-  <footer className="border-t border-white/[0.06] mt-20 pb-24 md:pb-0">
-    <div className="max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-10 py-14 grid grid-cols-2 md:grid-cols-5 gap-10">
-      <div className="col-span-2">
+  <footer className="border-t border-white/[0.06] mt-12 md:mt-20 pb-24 md:pb-0">
+    <div className="max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-10 py-10 md:py-14 grid grid-cols-3 md:grid-cols-5 gap-x-4 gap-y-8 md:gap-10">
+      <div className="col-span-3 md:col-span-2">
         <Logo />
         <p className="text-zinc-400 text-sm mt-5 max-w-sm leading-relaxed">AI-powered predictions for football, basketball and jackpots. Play responsibly — predictions are not guarantees. 18+ only.</p>
       </div>

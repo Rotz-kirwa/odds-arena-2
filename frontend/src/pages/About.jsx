@@ -10,8 +10,8 @@ export default function AboutPage() {
   const { scrollYProgress } = useScroll({ target: ref, offset: ["start end", "end start"] });
   const y = useTransform(scrollYProgress, [0, 1], [-60, 60]);
   return (
-    <div data-testid="about-page" className="pb-24">
-      <section className="max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-10 pt-14 sm:pt-20">
+    <div data-testid="about-page" className="pb-6 md:pb-24">
+      <section className="max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-10 pt-10 sm:pt-20">
         <SectionEyebrow>About Odds Arena</SectionEyebrow>
         <h1 className="font-display font-black uppercase text-[42px] sm:text-6xl lg:text-[88px] tracking-tight leading-[0.92] mt-6 max-w-5xl">
           {["We turn data", "into your", "unfair advantage."].map((l, i) => (

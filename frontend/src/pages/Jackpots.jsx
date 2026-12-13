@@ -60,7 +60,7 @@ const Slip = ({ jp }) => {
 
 export default function JackpotsPage() {
   return (
-    <div data-testid="jackpots-page" className="pb-24">
+    <div data-testid="jackpots-page" className="pb-6 md:pb-24">
       <section className="relative overflow-hidden grain">
         <motion.img initial={{ scale: 1.1, opacity: 0 }} animate={{ scale: 1, opacity: 0.7 }} transition={{ duration: 1.6 }} src={IMG.trophy} alt="Golden trophy" className="absolute right-0 top-0 h-full w-full sm:w-[55%] object-cover img-fade-l" />
         <div className="absolute inset-0 bg-gradient-to-r from-[#050807] via-[#050807]/80 sm:via-[#050807]/40 to-transparent" />
