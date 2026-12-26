@@ -1,5 +1,6 @@
 import "@/App.css";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { MotionConfig } from "framer-motion";
 import { Toaster } from "./components/ui/sonner";
 import Layout from "./components/Layout";
 import HomePage from "./pages/Home";
@@ -14,6 +15,7 @@ import MatchPage from "./pages/Match";
 
 function App() {
   return (
+    <MotionConfig reducedMotion="user">
     <BrowserRouter>
       <Routes>
         <Route element={<Layout />}>
@@ -31,6 +33,7 @@ function App() {
       </Routes>
       <Toaster theme="dark" position="top-center" />
     </BrowserRouter>
+    </MotionConfig>
   );
 }
 

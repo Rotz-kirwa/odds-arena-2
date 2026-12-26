@@ -43,10 +43,10 @@ export default function PricingPage() {
         <motion.img initial={{ x: 60, opacity: 0 }} animate={{ x: 0, opacity: 0.85 }} transition={{ duration: 1.4 }} src={IMG.basketballer} alt="" className="hidden md:block absolute right-0 top-0 w-[30%] max-w-[440px] img-vignette" />
         <img src={IMG.footballer} alt="" className="md:hidden absolute inset-0 w-full h-full object-cover opacity-25" />
         <div className="relative max-w-[1480px] mx-auto px-4 pt-10 sm:pt-14 pb-6 sm:pb-10 text-center">
-          <h1 className="font-display font-black text-[44px] sm:text-6xl lg:text-7xl tracking-tight leading-none overflow-hidden">
+          <h1 className="font-display font-black text-[36px] sm:text-6xl lg:text-7xl tracking-tight leading-none overflow-hidden">
             <motion.span className="inline-block" initial={{ y: "100%" }} animate={{ y: 0 }} transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}>PRICING <span className="text-green">PLANS</span></motion.span>
           </h1>
-          <p className="text-zinc-200 mt-5 text-base sm:text-lg max-w-xl mx-auto">Choose the perfect plan to boost your wins with our AI-powered predictions. Accurate. Reliable. Profitable.</p>
+          <p className="text-zinc-200 mt-4 sm:mt-5 text-[15px] sm:text-lg max-w-xl mx-auto">Choose the perfect plan to boost your wins with our AI-powered predictions. Accurate. Reliable. Profitable.</p>
           <div className="inline-flex panel !rounded-full p-1 mt-8 relative" data-testid="pricing-toggle">
             {[["daily", "Daily Plans"], ["all", "All-Access Plans"]].map(([k, l]) => (
               <button key={k} onClick={() => setTab(k)} data-testid={`pricing-tab-${k}`} className={`relative px-5 sm:px-10 py-3 rounded-full text-sm sm:text-[15px] transition-colors ${tab === k ? "text-black font-semibold" : "text-zinc-200"}`}>

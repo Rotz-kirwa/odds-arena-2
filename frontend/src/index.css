@@ -61,6 +61,14 @@ html.lenis, html.lenis body { height: auto; }
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid rgba(46, 219, 75, 0.28);
 }
+@media (max-width: 767px) {
+  .glass { backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+  .grain::after { display: none; }
+  .float-y { animation: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
 .text-green { color: var(--green); }
 .text-orange { color: var(--orange); }
 .text-gold { color: var(--gold); }

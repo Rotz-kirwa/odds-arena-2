@@ -30,17 +30,17 @@ export default function BlogPage() {
   return (
     <div className="max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-10 pt-10 md:pt-12 pb-6 md:pb-28" data-testid="blog-page">
       <SectionEyebrow>The Odds Arena Journal</SectionEyebrow>
-      <h1 className="font-display font-black uppercase text-5xl sm:text-6xl lg:text-7xl tracking-tight mt-4 overflow-hidden">
+      <h1 className="font-display font-black uppercase text-[34px] sm:text-6xl lg:text-7xl tracking-tight mt-4 overflow-hidden">
         <motion.span className="block" initial={{ y: "100%" }} animate={{ y: 0 }} transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}>Insights <span className="text-green">& Tips</span></motion.span>
       </h1>
 
       {cat === "All" && (
         <Reveal className="mt-10">
           <article className="relative overflow-hidden rounded-[14px] border border-white/10 grid md:grid-cols-2 group" data-testid="blog-featured">
-            <div className="relative h-64 md:h-[420px] overflow-hidden"><img src={featured.img} alt={featured.title} className="w-full h-full object-cover transition-transform duration-[1.2s] group-hover:scale-105" /></div>
+            <div className="relative h-52 md:h-[420px] overflow-hidden"><img src={featured.img} alt={featured.title} className="w-full h-full object-cover transition-transform duration-[1.2s] group-hover:scale-105" /></div>
             <div className="panel !rounded-none !border-0 p-7 sm:p-10 flex flex-col justify-center">
               <span className="text-xs tracking-[0.2em] text-green font-semibold">FEATURED · {featured.cat.toUpperCase()}</span>
-              <h2 className="font-display text-3xl sm:text-4xl font-bold mt-4 leading-tight">{featured.title}</h2>
+              <h2 className="font-display text-2xl sm:text-4xl font-bold mt-3 sm:mt-4 leading-tight">{featured.title}</h2>
               <p className="text-zinc-300 mt-4 leading-relaxed">{featured.excerpt}</p>
               <button onClick={() => toast("Full articles coming soon")} data-testid="blog-featured-read-btn" className="mt-8 self-start btn-green rounded-lg px-6 py-3 inline-flex items-center gap-2">Read article <ArrowUpRight size={18} /></button>
             </div>

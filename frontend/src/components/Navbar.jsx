@@ -49,7 +49,7 @@ export const Navbar = () => {
   const isActive = (to) => (to === "/" ? pathname === "/" : pathname.startsWith(to));
 
   return (
-    <header className="sticky top-0 z-50 bg-[#050807]/80 backdrop-blur-xl border-b border-white/[0.06]">
+    <header className="sticky top-0 z-50 bg-[#050807]/85 backdrop-blur-md md:backdrop-blur-xl border-b border-white/[0.06]">
       <div className="max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-10 h-[76px] lg:h-[84px] flex items-center justify-between gap-6">
         <Logo />
         <nav className="hidden xl:flex items-center gap-9 text-[15px]">

@@ -18,14 +18,14 @@ export default function ResultsPage() {
   return (
     <div className="max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-10 pt-8 md:pt-10 pb-6 md:pb-28" data-testid="results-page">
       <SectionEyebrow>Track record</SectionEyebrow>
-      <h1 className="font-display font-black uppercase text-5xl sm:text-6xl tracking-tight mt-4 overflow-hidden">
+      <h1 className="font-display font-black uppercase text-[34px] sm:text-6xl tracking-tight mt-4 overflow-hidden">
         <motion.span className="block" initial={{ y: "100%" }} animate={{ y: 0 }} transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}>Our <span className="text-green">Results</span></motion.span>
       </h1>
       <p className="text-zinc-300 mt-3 max-w-lg">Every prediction, win or lose, published openly. No hiding behind the numbers.</p>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mt-10">
         {[["Won", s?.won ?? 215, "text-green"], ["Lost", s?.lost ?? 24, "text-red-500"], ["Avg. odds", s?.avg_odds ?? 1.78, "text-white"], ["ROI (30d)", `${(s?.roi ?? 18.4) >= 0 ? "+" : ""}${s?.roi ?? 18.4}%`, (s?.roi ?? 1) >= 0 ? "text-green" : "text-red-500"]].map(([l, v, c], i) => (
-          <Reveal key={l} delay={i * 0.06}><div className="panel p-5" data-testid={`results-stat-${l.toLowerCase().replace(/[^a-z]+/g, "-")}`}><div className="text-sm text-zinc-400">{l}</div><div className={`font-display text-4xl font-bold mt-2 ${c}`}>{v}</div></div></Reveal>
+          <Reveal key={l} delay={i * 0.06}><div className="panel p-5" data-testid={`results-stat-${l.toLowerCase().replace(/[^a-z]+/g, "-")}`}><div className="text-sm text-zinc-400">{l}</div><div className={`font-display text-3xl sm:text-4xl font-bold mt-2 ${c}`}>{v}</div></div></Reveal>
         ))}
       </div>
 

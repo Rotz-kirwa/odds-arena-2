@@ -11,11 +11,12 @@ let lenis;
 const useSmooth = () => {
   const { pathname } = useLocation();
   useEffect(() => {
-    lenis = new Lenis({ duration: 1.15, smoothWheel: true });
+    if (window.matchMedia("(pointer: coarse), (prefers-reduced-motion: reduce)").matches) return undefined;
+    lenis = new Lenis({ duration: 1.1, smoothWheel: true });
     let id;
     const raf = (t) => { lenis.raf(t); id = requestAnimationFrame(raf); };
     id = requestAnimationFrame(raf);
-    return () => { cancelAnimationFrame(id); lenis.destroy(); };
+    return () => { cancelAnimationFrame(id); lenis.destroy(); lenis = null; };
   }, []);
   useEffect(() => { if (lenis) lenis.scrollTo(0, { immediate: true }); else window.scrollTo(0, 0); }, [pathname]);
 };

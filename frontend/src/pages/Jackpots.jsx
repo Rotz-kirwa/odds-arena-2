@@ -18,8 +18,8 @@ const Slip = ({ jp }) => {
         <img src={gold ? IMG.trophy : IMG.ball} alt="" className="absolute right-0 top-0 h-full w-1/2 object-cover img-fade-l opacity-50" />
         <div className="relative">
           <div className="flex items-center gap-2 text-sm" style={{ color: c }}><Trophy size={16} />{jp.games} Games</div>
-          <h2 className="font-display text-3xl sm:text-4xl font-black mt-2">{jp.name}</h2>
-          <div className="font-display text-2xl sm:text-3xl font-bold mt-3" style={{ color: c }}>{jp.prize}</div>
+          <h2 className="font-display text-2xl sm:text-4xl font-black mt-2">{jp.name}</h2>
+          <div className="font-display text-xl sm:text-3xl font-bold mt-2 sm:mt-3" style={{ color: c }}>{jp.prize}</div>
           <div className="flex flex-wrap gap-4 mt-4 text-sm text-zinc-300">
             <span className="flex items-center gap-2"><Clock size={15} />Closes {jp.closes}</span>
             <span className="flex items-center gap-2"><Sparkles size={15} style={{ color: c }} />Combined odds {jp.odds.toFixed(2)}</span>
@@ -66,7 +66,7 @@ export default function JackpotsPage() {
         <div className="absolute inset-0 bg-gradient-to-r from-[#050807] via-[#050807]/80 sm:via-[#050807]/40 to-transparent" />
         <div className="relative max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-10 py-16 sm:py-24">
           <SectionEyebrow>Jackpot Predictions</SectionEyebrow>
-          <h1 className="font-display font-black uppercase text-5xl sm:text-6xl lg:text-7xl tracking-tight leading-[0.95] mt-5">
+          <h1 className="font-display font-black uppercase text-[34px] sm:text-6xl lg:text-7xl tracking-tight leading-[0.95] mt-4 sm:mt-5">
             {["Big odds.", "Bigger"].map((l, i) => <span key={l} className="block overflow-hidden"><motion.span className="block" initial={{ y: "105%" }} animate={{ y: 0 }} transition={{ duration: 0.9, delay: i * 0.12, ease: [0.22, 1, 0.36, 1] }}>{l}</motion.span></span>)}
             <span className="block overflow-hidden"><motion.span className="block text-gold" initial={{ y: "105%" }} animate={{ y: 0 }} transition={{ duration: 0.9, delay: 0.24, ease: [0.22, 1, 0.36, 1] }}>jackpots.</motion.span></span>
           </h1>

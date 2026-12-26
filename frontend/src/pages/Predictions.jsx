@@ -132,7 +132,7 @@ export default function PredictionsPage() {
           <div className="flex-1 min-w-0">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <motion.h1 initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="font-display text-3xl sm:text-4xl font-bold">All Predictions</motion.h1>
+                <motion.h1 initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="font-display text-2xl sm:text-4xl font-bold">All Predictions</motion.h1>
                 <p className="text-zinc-300 mt-2">AI-powered predictions for today's top matches.</p>
               </div>
               <button data-testid="how-it-works-btn" className="panel px-4 py-2.5 text-sm flex items-center gap-2 hover:border-[var(--green)]/40 transition-colors shrink-0"><PlayCircle size={17} /><span className="hidden sm:inline">How It Works</span></button>

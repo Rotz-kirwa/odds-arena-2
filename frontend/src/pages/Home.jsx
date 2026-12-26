@@ -33,36 +33,37 @@ const Hero = () => {
   const mx = useMotionValue(0), my = useMotionValue(0);
   const rx = useSpring(useTransform(my, [-0.5, 0.5], [5, -5]), { stiffness: 80, damping: 18 });
   const ry = useSpring(useTransform(mx, [-0.5, 0.5], [-7, 7]), { stiffness: 80, damping: 18 });
-  const onMove = (e) => { const r = e.currentTarget.getBoundingClientRect(); mx.set((e.clientX - r.left) / r.width - 0.5); my.set((e.clientY - r.top) / r.height - 0.5); };
+  const desk = typeof window !== "undefined" && window.matchMedia("(min-width: 1024px) and (pointer: fine)").matches;
+  const onMove = (e) => { if (!desk) return; const r = e.currentTarget.getBoundingClientRect(); mx.set((e.clientX - r.left) / r.width - 0.5); my.set((e.clientY - r.top) / r.height - 0.5); };
 
   return (
-    <section ref={ref} onMouseMove={onMove} onMouseLeave={() => { mx.set(0); my.set(0); }} className="relative grain overflow-hidden" data-testid="home-hero" style={{ perspective: 1400 }}>
-      <motion.div style={{ y: imgY, rotateX: rx, rotateY: ry }} className="absolute inset-y-0 right-[-28%] sm:right-[-10%] lg:right-0 w-[130%] sm:w-[85%] lg:w-[64%]">
+    <section ref={ref} onMouseMove={onMove} onMouseLeave={() => { mx.set(0); my.set(0); }} className="relative grain overflow-hidden" data-testid="home-hero" style={{ perspective: desk ? 1400 : undefined }}>
+      <motion.div style={desk ? { y: imgY, rotateX: rx, rotateY: ry } : undefined} className="absolute inset-y-0 right-[-35%] sm:right-[-10%] lg:right-0 w-[120%] sm:w-[85%] lg:w-[64%]">
         <motion.img initial={{ scale: 1.15, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 1.8, ease }} src={IMG.hero} alt="Footballer, trophy and basketballer in green arena light" className="w-full h-full object-cover object-center img-fade-l opacity-60 sm:opacity-80 lg:opacity-100" />
       </motion.div>
       <div className="absolute inset-0 bg-gradient-to-r from-[#050807] via-[#050807]/70 lg:via-[#050807]/20 to-transparent" />
       <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-[#050807] to-transparent" />
 
       <div className="relative max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-10 pt-12 sm:pt-16 lg:pt-20 pb-10 sm:pb-14 lg:pb-24 sm:min-h-[600px] lg:min-h-[640px]">
-        <h1 className="font-display font-black uppercase tracking-tight leading-[0.95] text-[40px] sm:text-6xl lg:text-[76px] max-w-[760px]">
+        <h1 className="font-display font-black uppercase tracking-tight leading-[0.95] text-[36px] sm:text-6xl lg:text-[76px] max-w-[760px]">
           <Line i={0}>AI-Powered</Line>
           <Line i={1} className="text-green">Predictions.</Line>
           <Line i={2}>Maximum Wins.</Line>
         </h1>
-        <motion.p initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.7, duration: 0.8 }} className="mt-6 text-zinc-200 text-base sm:text-lg max-w-[460px] leading-relaxed">
+        <motion.p initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.7, duration: 0.8 }} className="mt-5 sm:mt-6 text-zinc-200 text-[15px] sm:text-lg max-w-[460px] leading-relaxed">
           Advanced AI algorithms. Expert analysis.<br />90% accuracy across Football, Basketball & Jackpots.
         </motion.p>
         <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.85, duration: 0.8 }} className="mt-8 grid grid-cols-3 gap-3 sm:flex sm:gap-12 max-w-[560px]">
           {[[Target, "90%", "Accuracy Rate"], [Shield, "10K+", "Happy Members"], [Trophy, "24/7", "Expert Support"]].map(([I, v, l]) => (
             <div key={l} className="flex flex-col sm:flex-row items-center sm:items-start gap-2 sm:gap-3 text-center sm:text-left" data-testid={`hero-stat-${l.toLowerCase().replace(" ", "-")}`}>
-              <I className="text-green shrink-0" size={30} strokeWidth={1.6} />
-              <div><div className="font-display text-2xl font-bold text-green">{v}</div><div className="text-[13px] sm:text-sm text-zinc-300">{l}</div></div>
+              <I className="text-green shrink-0 w-6 h-6 sm:w-[30px] sm:h-[30px]" size={30} strokeWidth={1.6} />
+              <div><div className="font-display text-xl sm:text-2xl font-bold text-green">{v}</div><div className="text-xs sm:text-sm text-zinc-300">{l}</div></div>
             </div>
           ))}
         </motion.div>
-        <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1, duration: 0.8 }} className="mt-9 grid grid-cols-2 sm:flex gap-4 max-w-[460px]">
-          <Link to="/join" data-testid="hero-join-btn" className="btn-green rounded-lg px-5 sm:px-10 py-4 text-base sm:text-[17px] whitespace-nowrap inline-flex items-center justify-between sm:justify-center gap-4 sm:gap-6">Join Now <ArrowRight size={20} /></Link>
-          <Link to="/predictions" data-testid="hero-view-predictions-btn" className="btn-ghost rounded-lg px-4 sm:px-9 py-4 text-base sm:text-[17px] whitespace-nowrap text-center bg-black/30">View Predictions</Link>
+        <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1, duration: 0.8 }} className="mt-7 sm:mt-9 grid grid-cols-2 sm:flex gap-3 sm:gap-4 max-w-[460px]">
+          <Link to="/join" data-testid="hero-join-btn" className="btn-green rounded-lg px-5 sm:px-10 py-3.5 sm:py-4 text-[15px] sm:text-[17px] whitespace-nowrap inline-flex items-center justify-between sm:justify-center gap-4 sm:gap-6">Join Now <ArrowRight size={20} /></Link>
+          <Link to="/predictions" data-testid="hero-view-predictions-btn" className="btn-ghost rounded-lg px-4 sm:px-9 py-3.5 sm:py-4 text-[15px] sm:text-[17px] whitespace-nowrap text-center bg-black/30">View Predictions</Link>
         </motion.div>
         <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1.15, duration: 0.8 }} className="sm:hidden mt-6 -mx-4 px-4 flex gap-3 overflow-x-auto no-scrollbar snap-x snap-mandatory" data-testid="hero-mobile-cards">
           <div className="glass rounded-xl p-3.5 shrink-0 w-[62%] snap-start">
@@ -131,9 +132,9 @@ const EditorialMarquee = () => (
   <div className="py-8 sm:py-14 border-y border-white/[0.05] my-10 md:my-16 overflow-hidden" data-testid="home-marquee">
     <Marquee speed={28} autoFill gradient={false}>
       {["Predict", "Analyze", "Win", "Football", "Basketball", "Jackpots"].map((w, i) => (
-        <span key={w} className="flex items-center font-display font-black uppercase text-5xl sm:text-7xl lg:text-8xl tracking-tight mx-6">
+        <span key={w} className="flex items-center font-display font-black uppercase text-4xl sm:text-7xl lg:text-8xl tracking-tight mx-4 sm:mx-6">
           <span className={i % 2 ? "marquee-text" : "text-white"}>{w}</span>
-          <span className="ml-12 w-4 h-4 rounded-full bg-[var(--green)] glow-dot" />
+          <span className="ml-8 sm:ml-12 w-3 h-3 sm:w-4 sm:h-4 rounded-full bg-[var(--green)] glow-dot" />
         </span>
       ))}
     </Marquee>
@@ -187,15 +188,15 @@ const TopMatches = () => {
 const HowItWorks = () => (
   <section className="mt-14 md:mt-24" data-testid="how-it-works">
     <Reveal><SectionEyebrow>How it works</SectionEyebrow></Reveal>
-    <Reveal delay={0.05}><h2 className="font-display font-black text-4xl sm:text-5xl lg:text-6xl uppercase tracking-tight mt-4 max-w-3xl leading-[0.95]">From raw data to <span className="text-green">winning tips.</span></h2></Reveal>
+    <Reveal delay={0.05}><h2 className="font-display font-black text-[28px] sm:text-5xl lg:text-6xl uppercase tracking-tight mt-4 max-w-3xl leading-[0.95]">From raw data to <span className="text-green">winning tips.</span></h2></Reveal>
     <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-5 mt-8 md:mt-12">
       {[[Brain, "01", "AI crunches the data", "Form, xG, injuries, lineups and market moves across 120+ leagues — every single day."], [LineChart, "02", "Experts sharpen it", "Our analysts review each model pick and add the context numbers can't see."], [BellRing, "03", "You get the edge", "Tips land on your phone with a confidence score before markets move."]].map(([I, n, t, d], i) => (
         <Reveal key={n} delay={i * 0.1}>
-          <div className="panel p-7 h-full relative overflow-hidden group">
-            <span className="absolute -right-2 -top-6 font-display font-black text-[120px] text-white/[0.04] group-hover:text-[var(--green)]/10 transition-colors duration-500">{n}</span>
-            <I className="text-green" size={34} strokeWidth={1.5} />
-            <h3 className="font-display text-xl font-bold mt-6">{t}</h3>
-            <p className="text-zinc-400 mt-3 leading-relaxed">{d}</p>
+          <div className="panel p-5 md:p-7 h-full relative overflow-hidden group">
+            <span className="absolute right-2 -top-3 md:-right-2 md:-top-6 font-display font-black text-[64px] md:text-[120px] leading-none md:leading-normal text-white/[0.04] group-hover:text-[var(--green)]/10 transition-colors duration-500">{n}</span>
+            <I className="text-green w-7 h-7 md:w-[34px] md:h-[34px]" size={34} strokeWidth={1.5} />
+            <h3 className="font-display text-lg md:text-xl font-bold mt-4 md:mt-6">{t}</h3>
+            <p className="text-zinc-400 mt-2 md:mt-3 text-[15px] md:text-base leading-relaxed">{d}</p>
           </div>
         </Reveal>
       ))}

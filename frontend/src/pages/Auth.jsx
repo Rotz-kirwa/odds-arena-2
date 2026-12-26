@@ -49,7 +49,7 @@ export default function AuthPage({ mode }) {
         <div className="flex-1 flex items-center justify-center">
           <motion.form onSubmit={submit} initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7 }} className="w-full max-w-[420px] space-y-5 py-10" data-testid={`${mode}-form`}>
             <div>
-              <h1 className="font-display text-4xl font-bold">{join ? "Create account" : "Login"}</h1>
+              <h1 className="font-display text-3xl sm:text-4xl font-bold">{join ? "Create account" : "Login"}</h1>
               <p className="text-zinc-400 mt-2">{join ? "Start getting AI-powered tips in minutes." : "Access your predictions and coins."}</p>
             </div>
             {join && <Field label="Full name" id="name" placeholder="Jane Wanjiku" />}

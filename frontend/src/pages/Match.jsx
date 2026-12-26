@@ -40,20 +40,20 @@ export default function MatchPage() {
   return (
     <div className="max-w-[1100px] mx-auto px-4 sm:px-6 pt-6 md:pt-8 pb-6 md:pb-28" data-testid="match-page">
       <Link to={`/predictions?sport=${m.sport}`} data-testid="match-back-link" className="inline-flex items-center gap-2 text-sm text-zinc-300 hover:text-green"><ArrowLeft size={16} />All predictions</Link>
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="panel mt-5 p-6 sm:p-10 relative overflow-hidden grain" data-testid="match-header">
+      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="panel mt-5 p-5 sm:p-10 relative overflow-hidden grain" data-testid="match-header">
         <div className="flex items-center justify-center gap-2 text-sm text-zinc-300"><Flag code={m.flag} />{m.league}<span className="text-zinc-500">·</span><Clock size={14} />{dayLabel(m.date)}, {m.time}</div>
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4 mt-8">
-          <div className="flex flex-col items-center gap-3 text-center"><TeamBadge name={m.home} size={72} /><span className="font-display text-lg sm:text-2xl font-bold">{m.home}</span></div>
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 sm:gap-4 mt-6 sm:mt-8">
+          <div className="flex flex-col items-center gap-3 text-center"><TeamBadge name={m.home} size={60} /><span className="font-display text-base sm:text-2xl font-bold">{m.home}</span></div>
           <div className="text-center">
             {settled ? <div className="font-display text-3xl sm:text-5xl font-black" data-testid="match-final-score">{m.ft}</div> : <div className="font-display text-2xl sm:text-4xl font-black text-zinc-500">VS</div>}
             <div className="text-xs text-zinc-400 mt-1">{settled ? "Full time" : "Upcoming"}</div>
           </div>
-          <div className="flex flex-col items-center gap-3 text-center"><TeamBadge name={m.away} size={72} /><span className="font-display text-lg sm:text-2xl font-bold">{m.away}</span></div>
+          <div className="flex flex-col items-center gap-3 text-center"><TeamBadge name={m.away} size={60} /><span className="font-display text-base sm:text-2xl font-bold">{m.away}</span></div>
         </div>
-        <div className="grid grid-cols-3 gap-3 mt-10">
-          <div className="rounded-xl bg-[var(--green)]/10 ring-1 ring-[var(--green)]/30 p-4 text-center" data-testid="match-pick"><div className="text-xs text-zinc-300">AI PICK</div><div className="font-display text-3xl font-bold text-green mt-1">{m.pick}</div><div className="text-xs text-zinc-300">Score {m.score}</div></div>
+        <div className="grid grid-cols-3 gap-2.5 sm:gap-3 mt-7 sm:mt-10">
+          <div className="rounded-xl bg-[var(--green)]/10 ring-1 ring-[var(--green)]/30 p-4 text-center" data-testid="match-pick"><div className="text-xs text-zinc-300">AI PICK</div><div className="font-display text-2xl sm:text-3xl font-bold text-green mt-1">{m.pick}</div><div className="text-xs text-zinc-300">Score {m.score}</div></div>
           <div className="rounded-xl bg-white/[0.04] p-4 flex flex-col items-center justify-center" data-testid="match-confidence"><ConfidenceRing value={m.conf} size={64} stroke={5} /><div className="text-xs text-zinc-300 mt-1">Confidence</div></div>
-          <div className="rounded-xl bg-white/[0.04] p-4 text-center" data-testid="match-odds"><div className="text-xs text-zinc-300">ODDS</div><div className="font-display text-3xl font-bold mt-1">{Number(m.odds).toFixed(2)}</div>{settled && <div className={`text-xs font-semibold mt-1 ${m.status === "won" ? "text-green" : "text-red-400"}`}>{m.status === "won" ? "Won" : "Lost"}</div>}</div>
+          <div className="rounded-xl bg-white/[0.04] p-4 text-center" data-testid="match-odds"><div className="text-xs text-zinc-300">ODDS</div><div className="font-display text-2xl sm:text-3xl font-bold mt-1">{Number(m.odds).toFixed(2)}</div>{settled && <div className={`text-xs font-semibold mt-1 ${m.status === "won" ? "text-green" : "text-red-400"}`}>{m.status === "won" ? "Won" : "Lost"}</div>}</div>
         </div>
       </motion.div>
 
