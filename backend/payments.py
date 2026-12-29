@@ -1,3 +1,4 @@
+import base64
 import os
 import re
 from datetime import datetime, timedelta
@@ -22,10 +23,16 @@ def normalize_phone(value: str) -> str:
 
 
 def _auth() -> str:
-    tok = os.environ.get("PAYHERO_BASIC_TOKEN", "").strip()
-    if not tok:
-        raise HTTPException(503, "Payments are not configured yet")
-    return tok if tok.lower().startswith("basic ") else f"Basic {tok}"
+    """PayHero Basic auth: a clean username/password pair, or the Basic token (also found inside pasted dashboard text)."""
+    user, pwd = (os.environ.get(k, "").strip() for k in ("PAYHERO_API_USERNAME", "PAYHERO_API_PASSWORD"))
+    if user and pwd and not re.search(r"\s", user + pwd):
+        return "Basic " + base64.b64encode(f"{user}:{pwd}".encode()).decode()
+    for key in ("PAYHERO_BASIC_TOKEN", "PAYHERO_API_PASSWORD", "PAYHERO_API_USERNAME"):
+        words = [w.strip(".,:;\"'") for w in os.environ.get(key, "").split()]
+        tokens = [w for w in words if len(w) > 40 and re.fullmatch(r"[A-Za-z0-9+/]+=*", w)]
+        if tokens:
+            return f"Basic {max(tokens, key=len)}"
+    raise HTTPException(503, "Payments are not configured yet")
 
 
 async def payhero(method: str, path: str, **kw) -> dict:
@@ -212,8 +219,8 @@ async def callback(secret: str, request: Request):
     await db.webhook_events.insert_one({"provider": "payhero", "payment_id": ref, "status": body.get("status"), "at": now_iso()})
     if not pay or pay["status"] != "queued":
         return {"received": True}
-    lookup = resp.get("Transaction_Reference") or resp.get("MPESA_Reference") or pay.get("reference")
-    if not body.get("status") and not lookup:
+    lookup = pay.get("reference")
+    if not lookup:
         await _mark(pay, {"status": "FAILED"})
         return {"received": True}
     try:

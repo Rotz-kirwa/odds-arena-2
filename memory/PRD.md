@@ -16,6 +16,7 @@ Choices: admin email eliudkirwa451@gmail.com; members sign in with phone number.
 - 2026-12-26: Full platform upgrade above. Verified: FootyStats engine on real FootyStats sample match (example key), premium lock (no pick/analysis in public responses), idempotent activation, admin auth 401s, phone sign-in, admin dashboard create prediction, admin unlocks premium.
 
 ## Pending / Backlog
-- P0: User must add FOOTYSTATS_API_KEY, PAYHERO_BASIC_TOKEN, PAYHERO_CHANNEL_ID (requested via secure card). Live PayHero STK not tested until keys added.
+- 2026-12-29: FootyStats verified live (6 real predictions, dedupe OK, premium locked). PayHero verified end-to-end with real KSh 1 STK to owner's phone: callback -> transaction-status verification -> subscription activated (test records removed). Channel = bank (Faulu 328585 / acct 1015755624). Auth reads username/password or extracts Basic token from saved text. httpx logs silenced (key in URL).
+- P1: Ask user to re-save PayHero secret as clean token (current saved values are pasted text containing the token).
 - P1: Off-site backups (pod disk may be ephemeral in production); SMS/email notifications (in-app only now).
 - P2: Jackpot result auto-summary, league filter on Predictions page.

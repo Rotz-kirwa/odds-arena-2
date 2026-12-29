@@ -29,6 +29,7 @@ from admin import router as admin_router, view_prediction, view_jackpot  # noqa:
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 log = logging.getLogger("server")
+logging.getLogger("httpx").setLevel(logging.WARNING)
 TZ = ZoneInfo("Africa/Nairobi")
 
 INDEXES = {
