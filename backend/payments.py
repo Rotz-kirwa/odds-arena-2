@@ -9,6 +9,8 @@ from pydantic import BaseModel, field_validator
 
 from core import current_member, db, get_settings, hit, client_ip, new_id, notify, now, now_iso, rate_limit
 
+from sms import receipt_sms
+
 PAYHERO = "https://backend.payhero.co.ke"
 router = APIRouter(prefix="/api")
 
@@ -77,6 +79,7 @@ async def activate(payment: dict, actor: str = "payment") -> dict | None:
            "payment_id": p["id"], "source": actor, "created_at": now_iso()}
     await db.subscriptions.insert_one(dict(sub))
     await notify(p["user_id"], "Premium activated", f"{pkg['name']} is active until {sub['expires_at'][:16].replace('T', ' ')} UTC.")
+    await receipt_sms(p, sub)
     return sub
 
 

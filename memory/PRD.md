@@ -17,6 +17,7 @@ Choices: admin email eliudkirwa451@gmail.com; members sign in with phone number.
 
 ## Pending / Backlog
 - 2026-12-29: FootyStats verified live (6 real predictions, dedupe OK, premium locked). PayHero verified end-to-end with real KSh 1 STK to owner's phone: callback -> transaction-status verification -> subscription activated (test records removed). Channel = bank (Faulu 328585 / acct 1015755624). Auth reads username/password or extracts Basic token from saved text. httpx logs silenced (key in URL).
+- 2026-12-29: Win Streak badge on Results (/api/stats.streak = consecutive recent days where 70%+ picks won more than lost; shown at >=2). Africa's Talking SMS (backend/sms.py): receipt on activation, expiry reminder in maintenance cron; idempotent via sms_log.event_key; inactive until AT_USERNAME + AT_API_KEY (+ optional AT_SENDER_ID) are added. Removed fake "251 settled" fallback on Results.
 - P1: Ask user to re-save PayHero secret as clean token (current saved values are pasted text containing the token).
 - P1: Off-site backups (pod disk may be ephemeral in production); SMS/email notifications (in-app only now).
 - P2: Jackpot result auto-summary, league filter on Predictions page.

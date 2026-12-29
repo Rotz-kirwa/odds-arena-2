@@ -54,6 +54,7 @@ INDEXES = {
     "api_cache": [IndexModel([("key", ASCENDING)], name="key", unique=True)],
     "analyses": [IndexModel([("match_id", ASCENDING)], name="match_id", unique=True)],
     "cron_runs": [IndexModel([("run_id", ASCENDING)], name="run_id", unique=True)],
+    "sms_log": [IndexModel([("event_key", ASCENDING)], name="event_key", unique=True)],
 }
 
 DEFAULT_PACKAGES = [
@@ -226,7 +227,7 @@ async def results(f: str = Query("all", alias="filter"), limit: int = Query(50, 
 async def stats():
     since = (datetime.now(TZ).date() - timedelta(days=30)).isoformat()
     settled = await db.predictions.find({"status": "published", "result": {"$in": ["won", "lost"]}, "date": {"$gte": since}},
-                                        {"_id": 0, "date": 1, "result": 1, "secret": 1}).to_list(5000)
+                                        {"_id": 0, "date": 1, "result": 1, "secret": 1, "probability": 1}).to_list(5000)
     won = sum(1 for m in settled if m["result"] == "won")
     by_day, profit, odds_n, odds_sum = {}, 0.0, 0, 0.0
     for m in settled:
@@ -239,8 +240,20 @@ async def stats():
             profit += (o - 1) if m["result"] == "won" else -1
     pending = await db.predictions.count_documents({"status": "published", "result": "pending", "date": today()})
     total = len(settled)
+    strong = {}
+    for m in settled:
+        if (m.get("probability") or 0) >= 70:
+            w, n = strong.get(m["date"], (0, 0))
+            strong[m["date"]] = (w + (m["result"] == "won"), n + 1)
+    streak = 0  # consecutive most-recent days where 70%+ picks won more than they lost
+    for d in sorted(strong, reverse=True):
+        w, n = strong[d]
+        if w * 2 <= n:
+            break
+        streak += 1
     return {"won": won, "lost": total - won, "pending": pending, "accuracy": round(won / total * 100) if total else None,
             "avg_odds": round(odds_sum / odds_n, 2) if odds_n else None, "roi": round(profit / odds_n * 100, 1) if odds_n else None,
+            "streak": {"days": streak, "since": sorted(strong, reverse=True)[streak - 1] if streak else None},
             "trend": [{"day": d[5:], "acc": round(w / n * 100)} for d, (w, n) in sorted(by_day.items())]}
 
 
@@ -265,8 +278,10 @@ async def job_maintenance():
     soon = (now() + timedelta(hours=24)).isoformat()
     for s in await db.subscriptions.find({"expires_at": {"$gt": now_iso(), "$lt": soon}, "reminded": {"$ne": True}}, {"_id": 0}).to_list(500):
         from core import notify
+        from sms import reminder_sms
         await notify(s["user_id"], "Plan expiring soon", f"{s['package']} ends {s['expires_at'][:16].replace('T', ' ')} UTC. Renew to keep premium tips.")
         await db.subscriptions.update_one({"id": s["id"]}, {"$set": {"reminded": True}})
+        await reminder_sms(s)
     await backup()
 
 

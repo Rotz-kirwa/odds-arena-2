@@ -5,6 +5,7 @@ import { useApi, dayLabel } from "../lib/api";
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { CheckCircle2, XCircle, TrendingUp } from "lucide-react";
 import { Reveal, TeamBadge, Flag, ConfidenceRing, SectionEyebrow } from "../components/Bits";
+import { StreakBadge } from "../components/StreakBadge";
 
 const FILTERS = [["all", "All"], ["won", "Won"], ["lost", "Lost"], ["football", "Football"], ["basketball", "Basketball"], ["jackpots", "Jackpots"]];
 
@@ -21,6 +22,7 @@ export default function ResultsPage() {
         <motion.span className="block" initial={{ y: "100%" }} animate={{ y: 0 }} transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}>Our <span className="text-green">Results</span></motion.span>
       </h1>
       <p className="text-zinc-300 mt-3 max-w-lg">Every prediction, win or lose, published openly. No hiding behind the numbers.</p>
+      <StreakBadge streak={s?.streak} />
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mt-10">
         {[["Won", s?.won ?? 0, "text-green"], ["Lost", s?.lost ?? 0, "text-red-500"], ["Avg. odds", s?.avg_odds ?? "—", "text-white"], ["ROI (30d)", s?.roi == null ? "—" : `${s.roi >= 0 ? "+" : ""}${s.roi}%`, (s?.roi ?? 0) >= 0 ? "text-green" : "text-red-500"]].map(([l, v, c], i) => (
@@ -46,7 +48,7 @@ export default function ResultsPage() {
         <Reveal className="panel p-6 flex flex-col items-center justify-center text-center">
           <ConfidenceRing value={s?.accuracy ?? 0} size={130} stroke={8} label="30 days" />
           <div className="font-semibold mt-4">Overall Accuracy</div>
-          <div className="text-sm text-zinc-400 mt-1">{s ? s.won + s.lost : 251} predictions settled</div>
+          <div className="text-sm text-zinc-400 mt-1">{s ? s.won + s.lost : 0} predictions settled</div>
         </Reveal>
       </div>
 
