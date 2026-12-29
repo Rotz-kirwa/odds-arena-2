@@ -156,8 +156,13 @@ async def predictions(request: Request, sport: str = Query("football"), day: str
     items = await db.predictions.find({**q, "sport": sport}, {"_id": 0}).sort("kickoff", 1).to_list(300)
     counts = {s: await db.predictions.count_documents({**q, "sport": s}) for s in ("football", "basketball")}
     counts["jackpots"] = await db.jackpots.count_documents({"status": "published"})
+    nxt = None
+    if not items:
+        doc = await db.predictions.find_one({"date": {"$gt": d}, "sport": sport, "status": "published",
+                                             "publish_at": {"$not": {"$gt": now_iso()}}}, {"_id": 0, "date": 1}, sort=[("date", 1)])
+        nxt = doc and doc["date"]
     return {"date": d, "today": today(), "items": [view_prediction(p, sports) for p in items], "counts": counts,
-            "premium": sorted(sports)}
+            "premium": sorted(sports), "next_date": nxt}
 
 
 @api.get("/predictions/{pid}")

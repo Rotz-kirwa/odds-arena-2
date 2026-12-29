@@ -1,0 +1,80 @@
+import { useState } from "react";
+import { Search, Crown } from "lucide-react";
+import { useApi, fmtDateTime, fmtDate } from "../lib/api";
+import { Badge, Btn, Card, DataList, Empty, Field, Input, PageHead, Select, Sheet, Skeleton, useAction } from "../ui";
+
+const GrantForm = ({ u, packages, onDone }) => {
+  const [pid, setPid] = useState(packages[0]?.id || "");
+  const [days, setDays] = useState("");
+  const [reason, setReason] = useState("");
+  const { busy, run } = useAction();
+  const go = async (e) => { e.preventDefault(); if (await run("post", `/admin/users/${u.user_id}/grant`, { package_id: pid, days: days ? Number(days) : null, reason }, "Premium granted")) onDone(); };
+  return (
+    <form onSubmit={go} className="space-y-4" data-testid="grant-form">
+      <Field label="Package"><Select value={pid} onChange={(e) => setPid(e.target.value)} options={packages.map((p) => [p.id, `${p.name} (${p.days} days)`])} data-testid="grant-package" /></Field>
+      <Field label="Days" hint="Leave blank to use the package length"><Input type="number" min="1" value={days} onChange={(e) => setDays(e.target.value)} data-testid="grant-days" /></Field>
+      <Field label="Reason" hint="Saved in the activity log"><Input required minLength={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Paid cash at the office" data-testid="grant-reason" /></Field>
+      <Btn disabled={busy || reason.length < 3 || !pid} data-testid="grant-submit"><Crown size={15} />Grant premium</Btn>
+    </form>
+  );
+};
+
+const Detail = ({ u, packages, reload, close }) => {
+  const { busy, run } = useAction();
+  return (
+    <div className="space-y-6" data-testid="user-detail">
+      <div className="a-panel p-4"><div className="font-semibold text-lg">{u.phone || u.email || u.user_id}</div><div className="text-sm text-zinc-400">{[u.name, u.email && u.phone ? u.email : null].filter(Boolean).join(" · ") || "No name"}</div><div className="text-xs text-zinc-400 mt-2">Joined {fmtDateTime(u.created_at)}</div></div>
+      <div>
+        <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-300 mb-2">Active premium</div>
+        {u.subscriptions.map((s) => (
+          <div key={s.id} className="flex items-center justify-between gap-2 py-2 border-b border-white/5 text-sm">
+            <span>{s.package} <span className="text-zinc-400">until {fmtDateTime(s.expires_at)}</span></span>
+            <Btn tone="red" size="sm" disabled={busy} onClick={async () => { if (await run("post", `/admin/subscriptions/${s.id}/revoke`, {}, "Premium revoked")) { reload(); close(); } }} data-testid={`revoke-${s.id}`}>Revoke</Btn>
+          </div>
+        ))}
+        {!u.subscriptions.length && <p className="text-sm text-zinc-400">None</p>}
+      </div>
+      <div><div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-300 mb-3">Give premium</div><GrantForm u={u} packages={packages} onDone={() => { reload(); close(); }} /></div>
+    </div>
+  );
+};
+
+export default function UsersAdmin() {
+  const [q, setQ] = useState("");
+  const [role, setRole] = useState("");
+  const [open, setOpen] = useState(null);
+  const { data, loading, reload } = useApi(`/admin/users?q=${encodeURIComponent(q)}&role=${role}`, { items: [], roles: [], total: 0 });
+  const { data: pk } = useApi("/admin/packages", []);
+  const { run } = useAction();
+  const paid = (Array.isArray(pk) ? pk : []).filter((p) => p.price > 0);
+  const items = Array.isArray(data?.items) ? data.items : [];
+  const columns = [
+    { key: "user", label: "User", hideMobile: true, render: (u) => <div><div className="font-semibold">{u.phone || u.email || u.user_id}</div><div className="text-xs text-zinc-400">{u.name || "—"}</div></div> },
+    { key: "role", label: "Role", render: (u) => <Select value={u.role} onChange={async (e) => { if (await run("patch", `/admin/users/${u.user_id}/role`, { role: e.target.value }, "Role updated")) reload(); }} options={data.roles || []} className="!py-1.5 !w-28" data-testid={`role-${u.user_id}`} /> },
+    { key: "premium", label: "Premium", render: (u) => (u.subscriptions.length ? <span className="text-sm">{u.subscriptions[0].package}<span className="block text-xs text-zinc-400">until {fmtDate(u.subscriptions[0].expires_at)}</span></span> : <span className="text-zinc-400">—</span>) },
+    { key: "state", label: "State", render: (u) => <Badge>{u.disabled ? "disabled" : "active"}</Badge> },
+    { key: "joined", label: "Joined", className: "whitespace-nowrap", render: (u) => fmtDate(u.created_at) },
+  ];
+  const actions = (u) => (<>
+    <Btn tone="ghost" size="sm" onClick={() => setOpen(u)} data-testid={`manage-user-${u.user_id}`}>Manage</Btn>
+    <Btn tone={u.disabled ? "ghost" : "red"} size="sm" onClick={async () => { if (await run("patch", `/admin/users/${u.user_id}/status`, { disabled: !u.disabled }, u.disabled ? "Account enabled" : "Account disabled")) reload(); }} data-testid={`disable-btn-${u.user_id}`}>{u.disabled ? "Enable" : "Disable"}</Btn>
+  </>);
+  return (
+    <div data-testid="admin-users">
+      <PageHead eyebrow="Members" title="Users" sub="Search members, change roles, and give or remove premium." />
+      <Card title={`${data?.total ?? 0} users`}>
+        <div className="grid grid-cols-1 sm:grid-cols-[1fr_200px] gap-2 mb-4">
+          <div className="relative"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" /><Input placeholder="Search phone, email or name" value={q} onChange={(e) => setQ(e.target.value)} className="!pl-9" data-testid="users-search" /></div>
+          <Select value={role} onChange={(e) => setRole(e.target.value)} options={[["", "All roles"], "admin", "editor", "member"]} data-testid="users-role-filter" />
+        </div>
+        {loading && !items.length ? <Skeleton /> : items.length ? (
+          <DataList rows={items} columns={columns} rowKey={(u) => u.user_id} testidPrefix="user-row" actions={actions}
+            mobileTitle={(u) => <div><div className="font-semibold">{u.phone || u.email || u.user_id}</div><div className="text-xs text-zinc-400">{u.name || "—"}</div></div>} />
+        ) : <Empty title="No users found" text="Members appear here after their first sign-in." testid="users-empty" />}
+      </Card>
+      <Sheet open={!!open} title="Manage member" onClose={() => setOpen(null)} testid="user-sheet">
+        {open && <Detail u={open} packages={paid} reload={reload} close={() => setOpen(null)} />}
+      </Sheet>
+    </div>
+  );
+}

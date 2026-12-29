@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, Link, useNavigate } from "react-router-dom";
 import { useApi, dateTabs, timeOf } from "../lib/api";
 import { useMe } from "../lib/me";
@@ -129,6 +129,11 @@ export default function PredictionsPage() {
   const { data, loading } = useApi(`/predictions?sport=${sport}&date=${tabs[day].iso}`, fallback, [me?.sports?.join()]);
   const { data: stats } = useApi("/stats", null);
   const rows = Array.isArray(data?.items) ? data.items : [];
+  const nextIdx = data?.next_date ? tabs.findIndex((t) => t.iso === data.next_date) : -1;
+  const jumped = useRef(false);
+  useEffect(() => {
+    if (!loading && !jumped.current && day === 1 && rows.length === 0 && nextIdx > 1) { jumped.current = true; setDay(nextIdx); }
+  }, [loading, rows.length, nextIdx, day]);
   const picks = rows.filter((r) => !r.locked).sort((a, b) => b.probability - a.probability).slice(0, 3);
 
   return (
@@ -169,7 +174,7 @@ export default function PredictionsPage() {
                 <span /><span>LEAGUE</span><span className="text-center">MATCH</span><span>TIME</span><span className="text-center">PREDICTION</span><span className="text-center">CONFIDENCE</span><span />
               </div>
               {loading && <div className="p-10 text-center text-zinc-400" data-testid="predictions-loading">Loading matches…</div>}
-              {!loading && rows.length === 0 && <div className="p-10 text-center text-zinc-400" data-testid="predictions-empty">No published predictions for this day yet. Only picks with a 70%+ probability are published.</div>}
+              {!loading && rows.length === 0 && <div className="p-10 text-center text-zinc-400" data-testid="predictions-empty">No published predictions for this day yet. Only picks with a 70%+ probability are published.{nextIdx > -1 && <div className="mt-4"><button data-testid="predictions-next-day-btn" onClick={() => setDay(nextIdx)} className="btn-green rounded-lg px-5 py-2.5 text-sm font-semibold">See {tabs[nextIdx].name}'s tips</button></div>}</div>}
               {!loading && rows.slice(0, count).map((m, i) => <Row key={m.id} m={m} i={i} onOpen={() => nav(`/match/${m.id}`)} fav={!!favs[m.id]} onFav={() => setFavs((f) => ({ ...f, [m.id]: !f[m.id] }))} />)}
               <div className="p-4 flex justify-center">
                 <button data-testid="load-more-btn" disabled={count >= rows.length} onClick={() => setCount((c) => c + 4)} className="btn-ghost rounded-lg px-16 sm:px-24 py-3 text-sm flex items-center gap-2 disabled:opacity-40">{count >= rows.length ? "All matches loaded" : "Load More Matches"} <ChevronDown size={15} /></button>

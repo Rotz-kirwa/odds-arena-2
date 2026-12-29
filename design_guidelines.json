@@ -1,0 +1,165 @@
+{
+  "instructions_to_main_agent": "Implement a standalone, high-performance Admin dashboard for Odds Arena in /app/frontend/src/admin/ that completely isolates the admin experience from the public website (no public Navbar, no public Footer, dedicated admin auth/sign-in screen, separate layout shell). Match the dark sports aesthetic with #050807 pitch black, #121815 subtle gradient panels, #2edb4b electric sport green accents, and #f6c419 gold highlights. Responsive down to 390px mobile viewports. Use .jsx/.js files exclusively.",
+  "UNIVERSAL GUIDELINES FOR MAIN AGENT": [
+    "Never apply universal transition (e.g. 'transition: all'). Apply explicit transitions like 'transition: transform 0.2s ease, background-color 0.2s ease'.",
+    "Never center-align the app container. No '.App { text-align: center; }'.",
+    "Do not use dark colors as gradients that create muddy visuals. Keep background solid #050807 and panels distinct with 1px border border-white/10.",
+    "Never use pure transparent backgrounds for headers, floating drawers, dropdowns, or modals. Always use solid or frosted glass with minimum bg-[#080e0b]/90 and backdrop-blur-xl.",
+    "Never use generic AI emojis (🤖, 🧠, 💡, 🎯) for icons; use Lucide-react icons exclusively.",
+    "Ensure 100% of interactive and key informational elements have descriptive kebab-case 'data-testid' attributes.",
+    "Use 'sonner' for all toast notifications with position='top-right' or 'top-center'.",
+    "All form drawers/sheets must support desktop side-sheet (min-w-[440px]) and mobile 390px full-width sheet with keyboard friendly inputs.",
+    "Tables MUST transform into touch-friendly card stacks on screens < 768px."
+  ],
+  "architecture_and_standalone_setup": {
+    "root_directory": "/app/frontend/src/admin/",
+    "app_isolation": "In App.js, decouple /admin/* routes from the public <Layout /> wrapper. Admin routes render <AdminApp /> directly, mounting its own standalone shell without public header, navbar, ticker, or footer.",
+    "entry_component": "/app/frontend/src/admin/AdminApp.jsx",
+    "sub_modules": [
+      { "path": "/app/frontend/src/admin/components/AdminShell.jsx", "role": "Top bar, desktop sidebar, mobile drawer & navigation" },
+      { "path": "/app/frontend/src/admin/components/AdminSignIn.jsx", "role": "Dedicated admin branded sign-in screen" },
+      { "path": "/app/frontend/src/admin/pages/Overview.jsx", "role": "KPIs, revenue/signup Recharts, accuracy by sport, payment health" },
+      { "path": "/app/frontend/src/admin/pages/PredictionsAdmin.jsx", "role": "Football/basketball predictions, filter/search, status setter, side-sheet editor" },
+      { "path": "/app/frontend/src/admin/pages/JackpotsAdmin.jsx", "role": "Jackpot tickets builder, selections, publish, result payout status" },
+      { "path": "/app/frontend/src/admin/pages/UsersAdmin.jsx", "role": "User list, role switch (admin/editor/member), ban/enable, grant/revoke VIP" },
+      { "path": "/app/frontend/src/admin/pages/PaymentsAdmin.jsx", "role": "MPesa/PayHero transaction log, status filters, manual verify trigger" },
+      { "path": "/app/frontend/src/admin/pages/PackagesAdmin.jsx", "role": "Subscription tiers, pricing in KSh, duration, sport features toggle" },
+      { "path": "/app/frontend/src/admin/pages/ContentAdmin.jsx", "role": "Announcements, blog articles, editorial banner archives" },
+      { "path": "/app/frontend/src/admin/pages/SystemAdmin.jsx", "role": "API monitors (FootyStats, PayHero, SMS), trigger jobs, settings, audit log" },
+      { "path": "/app/frontend/src/admin/components/ui/AdminKit.jsx", "role": "Shared UI primitives: AdminCard, AdminStat, AdminTable, SheetDrawer, StatusBadge, EmptyState" }
+    ],
+    "role_access_rules": {
+      "admin": ["Overview", "Predictions", "Jackpots", "Users", "Payments", "Packages", "Content", "System"],
+      "editor": ["Overview", "Predictions", "Jackpots", "Content"]
+    }
+  },
+  "layout_shell": {
+    "desktop_layout": {
+      "type": "Fixed sidebar + fluid dashboard body",
+      "sidebar_width": "w-64 shrink-0 border-r border-white/10 bg-[#080d0a]/95 flex flex-col justify-between py-5 px-3 z-30",
+      "top_bar": "sticky top-0 z-20 h-16 border-b border-white/10 bg-[#050807]/90 backdrop-blur-xl px-4 sm:px-8 flex items-center justify-between",
+      "top_bar_items": ["Breadcrumbs / Active Section Title", "Global search trigger (Ctrl/Cmd+K)", "Quick 'Create Prediction' CTA (.btn-green)", "Staff badge with active role & UserButton/Signout"]
+    },
+    "mobile_390px_layout": {
+      "header": "Fixed top bar with Brand Logo, active section title, quick add icon button, and Hamburger Drawer trigger",
+      "navigation": "Sliding Drawer from left (using shadcn Sheet/Drawer or custom slide-over) + bottom utility dock for top 4 tabs (Overview, Predictions, Jackpots, Menu)",
+      "safe_area": "pb-24 to prevent bottom mobile nav collision"
+    }
+  },
+  "typography": {
+    "headline_font": "Archivo, 'font-display', sans-serif",
+    "body_font": "Figtree, sans-serif",
+    "monospace_font": "JetBrains Mono, monospace (for odds, probabilities, transaction IDs, API statuses)",
+    "scale": {
+      "page_title": "text-2xl sm:text-3xl font-bold tracking-tight font-display",
+      "section_title": "text-lg sm:text-xl font-bold font-display",
+      "kpi_metric": "text-2xl sm:text-3xl font-extrabold font-display tracking-tight",
+      "body_text": "text-sm text-zinc-300 leading-relaxed",
+      "eyebrow_label": "text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-400",
+      "table_meta": "text-xs font-medium text-zinc-400"
+    }
+  },
+  "colors": {
+    "background_base": "#050807",
+    "panel_bg": "linear-gradient(180deg, rgba(18, 24, 21, 0.95), rgba(10, 14, 12, 0.95))",
+    "panel_border": "rgba(120, 160, 135, 0.15)",
+    "panel_border_hover": "rgba(46, 219, 75, 0.35)",
+    "primary_green": "#2edb4b",
+    "primary_green_hover": "#45ec61",
+    "primary_green_glow": "rgba(46, 219, 75, 0.22)",
+    "accent_gold": "#f6c419",
+    "accent_orange": "#ff7a1a",
+    "destructive_red": "#ef4444",
+    "text_primary": "#ffffff",
+    "text_secondary": "#a1a1aa",
+    "text_muted": "#71717a"
+  },
+  "kpi_cards": {
+    "grid_classes": "grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4",
+    "card_structure": {
+      "wrapper": "panel p-4 sm:p-5 relative overflow-hidden group hover:border-[var(--green)]/40 transition-all duration-200",
+      "eyebrow": "flex items-center justify-between text-[11px] font-semibold tracking-wider text-zinc-400 uppercase mb-2",
+      "metric_row": "flex items-baseline gap-2",
+      "trend_indicator": "text-xs font-semibold px-1.5 py-0.5 rounded flex items-center gap-0.5",
+      "subtext": "text-xs text-zinc-500 mt-1.5"
+    },
+    "kpi_items": [
+      { "id": "stat-revenue", "label": "Revenue (30d)", "format": "KSh {val}", "admin_only": true },
+      { "id": "stat-users", "label": "Total Users", "format": "integer" },
+      { "id": "stat-subs", "label": "Active VIP Subs", "format": "integer" },
+      { "id": "stat-today", "label": "Published Today", "format": "integer" },
+      { "id": "stat-pending", "label": "Awaiting Result", "format": "integer" }
+    ]
+  },
+  "tables_and_mobile_cards": {
+    "strategy": "Dual representation: Table view on md+ breakpoints (min-w-[768px]), switching automatically to stacked rich cards on mobile screens (<768px)",
+    "desktop_table": {
+      "container": "overflow-x-auto rounded-xl border border-white/10 bg-[#0a0f0c]/60",
+      "thead": "bg-[#0d1410] border-b border-white/10 text-xs font-semibold text-zinc-400 uppercase tracking-wider py-3 px-4 text-left",
+      "tr": "border-b border-white/5 hover:bg-white/[0.02] transition-colors",
+      "td": "py-3.5 px-4 text-sm align-middle"
+    },
+    "mobile_card_transformation": {
+      "wrapper": "space-y-3 block md:hidden",
+      "card_item": "panel p-4 space-y-2.5 border border-white/10 relative",
+      "header_row": "flex items-center justify-between gap-2 border-b border-white/5 pb-2",
+      "content_grid": "grid grid-cols-2 gap-2 text-xs",
+      "footer_actions": "flex items-center justify-end gap-2 pt-2 border-t border-white/5"
+    }
+  },
+  "forms_and_drawers": {
+    "drawer_pattern": "Side Sheet sliding from right (desktop: max-w-lg w-full, mobile: inset-0 full screen)",
+    "overlay": "fixed inset-0 bg-black/80 backdrop-blur-sm z-50",
+    "drawer_container": "bg-[#0a0f0c] border-l border-white/15 p-6 overflow-y-auto h-full flex flex-col justify-between shadow-2xl",
+    "form_fields": {
+      "input": "w-full bg-[#0d1411] border border-white/15 focus:border-[var(--green)] rounded-lg px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none transition-colors",
+      "select": "w-full bg-[#0d1411] border border-white/15 focus:border-[var(--green)] rounded-lg px-3.5 py-2.5 text-sm text-white outline-none cursor-pointer",
+      "label": "text-xs font-semibold text-zinc-300 uppercase tracking-wider mb-1.5 block",
+      "helper": "text-xs text-zinc-500 mt-1"
+    },
+    "prediction_form_fields": [
+      "Sport (football/basketball)", "Home Team", "Away Team", "League", "Match Time (ISO)",
+      "Market (1X2, Over/Under, BTTS, Handicap)", "Pick", "Odds", "Win Probability (%)",
+      "Analysis & Key Factors (Textarea)", "Tier (Free vs Premium VIP)", "Status (Draft / Scheduled / Published)"
+    ],
+    "result_modal": "Quick action dialog to set status ('won' | 'lost' | 'void') + final score (e.g. '3-1')"
+  },
+  "status_badges_and_empty_states": {
+    "badge_variants": {
+      "won": "bg-[var(--green)]/15 text-[var(--green)] border border-[var(--green)]/30 font-bold",
+      "lost": "bg-red-500/15 text-red-400 border border-red-500/30 font-bold",
+      "published": "bg-[var(--green)]/12 text-[var(--green)] border border-[var(--green)]/25",
+      "draft": "bg-zinc-500/15 text-zinc-400 border border-zinc-500/25",
+      "premium": "bg-[var(--gold)]/15 text-[var(--gold)] border border-[var(--gold)]/30 font-semibold",
+      "success": "bg-emerald-500/15 text-emerald-400 border border-emerald-500/25",
+      "queued": "bg-amber-500/15 text-amber-300 border border-amber-500/25",
+      "failed": "bg-red-500/15 text-red-400 border border-red-500/25"
+    },
+    "empty_state_blueprint": {
+      "container": "panel p-8 sm:p-12 text-center flex flex-col items-center justify-center space-y-3 my-4",
+      "icon_wrapper": "w-12 h-12 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-zinc-400 mb-1",
+      "title": "text-base font-bold font-display text-white",
+      "description": "text-xs sm:text-sm text-zinc-400 max-w-sm mx-auto",
+      "action_btn": "btn-green text-xs font-semibold px-4 py-2 rounded-lg mt-2 inline-flex items-center gap-1.5"
+    }
+  },
+  "micro_interactions": {
+    "button_press": "active:scale-[0.98] transition-transform duration-100",
+    "btn_green_hover": "hover:bg-[#45ec61] hover:shadow-[0_0_20px_rgba(46,219,75,0.4)]",
+    "card_hover": "hover:-translate-y-0.5 hover:border-[var(--green)]/30 transition-all duration-200",
+    "tabs_indicator": "Active tab gets bg-[var(--green)] text-black font-semibold shadow-[0_0_12px_rgba(46,219,75,0.3)]",
+    "live_sync_pulse": "pulse-ring indicator next to system health & job trigger status"
+  },
+  "testing_attributes": {
+    "conventions": "All buttons, inputs, links, tabs, and KPI cards must possess distinct 'data-testid' tags",
+    "required_testids": [
+      "admin-app-root", "admin-sidebar", "admin-topbar", "admin-sidebar-toggle", "admin-signout-btn",
+      "admin-tab-overview", "admin-tab-predictions", "admin-tab-jackpots", "admin-tab-users",
+      "admin-tab-payments", "admin-tab-packages", "admin-tab-content", "admin-tab-system",
+      "stat-revenue", "stat-users", "stat-subs", "stat-today", "stat-pending",
+      "btn-create-prediction", "btn-create-jackpot", "prediction-form-sheet",
+      "prediction-search-input", "prediction-sport-filter", "prediction-status-filter",
+      "user-search-input", "payment-filter-status", "btn-run-job"
+    ]
+  }
+}
