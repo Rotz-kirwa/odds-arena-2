@@ -1,9 +1,25 @@
 crons:
-  - name: daily-refresh
-    description: "Adds new fixtures and odds and settles yesterday's results every day at 05:00 Nairobi time"
-    cron: "0 5 * * *"
+  - name: footystats-fetch
+    description: "Fetch upcoming FootyStats fixtures and generate 70%+ predictions"
+    cron: "0 */4 * * *"
     timezone: "Africa/Nairobi"
-    endpoint: "{{BASE_URL}}/api/cron/daily-refresh"
+    endpoint: "{{BASE_URL}}/api/cron/footystats-fetch"
+    method: POST
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    enabled: true
+  - name: settle-results
+    description: "Settle finished football predictions and reconcile pending payments"
+    cron: "20 * * * *"
+    timezone: "Africa/Nairobi"
+    endpoint: "{{BASE_URL}}/api/cron/settle-results"
+    method: POST
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    enabled: true
+  - name: maintenance
+    description: "Expiry reminders and nightly database backup"
+    cron: "0 3 * * *"
+    timezone: "Africa/Nairobi"
+    endpoint: "{{BASE_URL}}/api/cron/maintenance"
     method: POST
     # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
     enabled: true

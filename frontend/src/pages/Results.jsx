@@ -4,17 +4,16 @@ import { motion } from "framer-motion";
 import { useApi, dayLabel } from "../lib/api";
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { CheckCircle2, XCircle, TrendingUp } from "lucide-react";
-import { RESULTS, ACCURACY_TREND } from "../data/mock";
 import { Reveal, TeamBadge, Flag, ConfidenceRing, SectionEyebrow } from "../components/Bits";
 
 const FILTERS = [["all", "All"], ["won", "Won"], ["lost", "Lost"], ["football", "Football"], ["basketball", "Basketball"], ["jackpots", "Jackpots"]];
 
 export default function ResultsPage() {
   const [f, setF] = useState("all");
-  const { data } = useApi(`/results?filter=${f}`, { items: RESULTS.filter((r) => f === "all" || r.status === f || r.sport === f) });
+  const { data } = useApi(`/results?filter=${f}`, { items: [] });
   const { data: s } = useApi("/stats", null);
   const list = Array.isArray(data?.items) ? data.items : [];
-  const trend = s?.trend?.length ? s.trend : ACCURACY_TREND;
+  const trend = s?.trend || [];
   return (
     <div className="max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-10 pt-8 md:pt-10 pb-6 md:pb-28" data-testid="results-page">
       <SectionEyebrow>Track record</SectionEyebrow>
@@ -24,7 +23,7 @@ export default function ResultsPage() {
       <p className="text-zinc-300 mt-3 max-w-lg">Every prediction, win or lose, published openly. No hiding behind the numbers.</p>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mt-10">
-        {[["Won", s?.won ?? 215, "text-green"], ["Lost", s?.lost ?? 24, "text-red-500"], ["Avg. odds", s?.avg_odds ?? 1.78, "text-white"], ["ROI (30d)", `${(s?.roi ?? 18.4) >= 0 ? "+" : ""}${s?.roi ?? 18.4}%`, (s?.roi ?? 1) >= 0 ? "text-green" : "text-red-500"]].map(([l, v, c], i) => (
+        {[["Won", s?.won ?? 0, "text-green"], ["Lost", s?.lost ?? 0, "text-red-500"], ["Avg. odds", s?.avg_odds ?? "—", "text-white"], ["ROI (30d)", s?.roi == null ? "—" : `${s.roi >= 0 ? "+" : ""}${s.roi}%`, (s?.roi ?? 0) >= 0 ? "text-green" : "text-red-500"]].map(([l, v, c], i) => (
           <Reveal key={l} delay={i * 0.06}><div className="panel p-5" data-testid={`results-stat-${l.toLowerCase().replace(/[^a-z]+/g, "-")}`}><div className="text-sm text-zinc-400">{l}</div><div className={`font-display text-3xl sm:text-4xl font-bold mt-2 ${c}`}>{v}</div></div></Reveal>
         ))}
       </div>
@@ -45,7 +44,7 @@ export default function ResultsPage() {
           </div>
         </Reveal>
         <Reveal className="panel p-6 flex flex-col items-center justify-center text-center">
-          <ConfidenceRing value={s?.accuracy ?? 90} size={130} stroke={8} label="30 days" />
+          <ConfidenceRing value={s?.accuracy ?? 0} size={130} stroke={8} label="30 days" />
           <div className="font-semibold mt-4">Overall Accuracy</div>
           <div className="text-sm text-zinc-400 mt-1">{s ? s.won + s.lost : 251} predictions settled</div>
         </Reveal>
@@ -67,19 +66,19 @@ export default function ResultsPage() {
           <Link to={`/match/${r.id}`} key={r.id} className="block hover:bg-white/[0.025]">
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: Math.min(i, 15) * 0.03 }} data-testid={`result-row-${r.id}`}
             className="grid grid-cols-[1fr_auto] md:grid-cols-[80px_160px_1fr_110px_90px_80px_110px] items-center gap-3 px-4 md:px-5 py-4 border-b border-white/[0.06] last:border-0 text-sm">
-            <span className="hidden md:block text-zinc-400">{r.date?.length === 10 ? dayLabel(r.date) : r.date}</span>
-            <span className="flex items-center gap-2"><Flag code={r.flag} />{r.league}<span className="md:hidden text-zinc-400">· {r.date?.length === 10 ? dayLabel(r.date) : r.date}</span></span>
+            <span className="hidden md:block text-zinc-400">{dayLabel(r.kickoff)}</span>
+            <span className="flex items-center gap-2">{r.league}<span className="md:hidden text-zinc-400">· {dayLabel(r.kickoff)}</span></span>
             <span className="col-span-2 md:col-span-1 row-start-2 md:row-start-auto flex items-center gap-2 md:justify-center"><TeamBadge name={r.home} size={24} />{r.home}<span className="text-zinc-400">vs</span>{r.away}</span>
             <span className="hidden md:block text-center font-display font-bold">{r.ft}</span>
             <span className="hidden md:block text-center text-green font-bold">{r.pick}</span>
-            <span className="hidden md:block text-center">{Number(r.odds).toFixed(2)}</span>
-            <span className={`justify-self-end md:justify-self-center inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${r.status === "won" ? "bg-[var(--green)]/15 text-green" : "bg-red-500/15 text-red-400"}`}>
-              {r.status === "won" ? <CheckCircle2 size={14} /> : <XCircle size={14} />}{r.status === "won" ? "Won" : "Lost"}<span className="md:hidden font-normal text-zinc-300">· {r.ft}</span>
+            <span className="hidden md:block text-center">{r.odds ? Number(r.odds).toFixed(2) : "—"}</span>
+            <span className={`justify-self-end md:justify-self-center inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${r.result === "won" ? "bg-[var(--green)]/15 text-green" : "bg-red-500/15 text-red-400"}`}>
+              {r.result === "won" ? <CheckCircle2 size={14} /> : <XCircle size={14} />}{r.result === "won" ? "Won" : "Lost"}<span className="md:hidden font-normal text-zinc-300">· {r.ft}</span>
             </span>
           </motion.div>
           </Link>
         ))}
-        {list.length === 0 && <div className="p-10 text-center text-zinc-400">No results for this filter.</div>}
+        {list.length === 0 && <div className="p-10 text-center text-zinc-400" data-testid="results-empty">No settled predictions yet.</div>}
       </div>
     </div>
   );

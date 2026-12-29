@@ -6,6 +6,7 @@ import { motion } from "framer-motion";
 import { Navbar } from "./Navbar";
 import { Logo } from "./Logo";
 import { Reveal } from "./Bits";
+import { useApi } from "../lib/api";
 
 let lenis;
 const useSmooth = () => {
@@ -22,7 +23,7 @@ const useSmooth = () => {
 };
 
 const BottomNav = () => {
-  const items = [["Home", "/", Home], ["Predictions", "/predictions", FileText], ["Jackpots", "/jackpots", Trophy], ["Results", "/results", BarChart3], ["Profile", "/login", User]];
+  const items = [["Home", "/", Home], ["Predictions", "/predictions", FileText], ["Jackpots", "/jackpots", Trophy], ["Results", "/results", BarChart3], ["Profile", "/account", User]];
   return (
     <nav className="md:hidden fixed bottom-0 inset-x-0 z-50 bg-[#070b09]/90 backdrop-blur-xl border-t border-white/[0.07] grid grid-cols-5 px-1 pb-[env(safe-area-inset-bottom)]" data-testid="mobile-bottom-nav">
       {items.map(([l, to, Icon]) => (
@@ -64,7 +65,7 @@ export const CtaBanner = () => (
         <div className="text-zinc-400 text-sm sm:text-base mt-1">Don't just bet. Bet smart. Bet with Odds Arena.</div>
       </div>
     </div>
-    <Link to="/join" data-testid="cta-banner-join-btn" className="relative btn-green rounded-lg px-8 py-3.5 text-base sm:text-lg inline-flex items-center justify-center gap-3 shrink-0">Join Now & Start Winning <ArrowRight size={20} /></Link>
+    <Link to="/sign-up" data-testid="cta-banner-join-btn" className="relative btn-green rounded-lg px-8 py-3.5 text-base sm:text-lg inline-flex items-center justify-center gap-3 shrink-0">Join Now & Start Winning <ArrowRight size={20} /></Link>
   </Reveal>
 );
 
@@ -75,7 +76,7 @@ const Footer = () => (
         <Logo />
         <p className="text-zinc-400 text-sm mt-5 max-w-sm leading-relaxed">AI-powered predictions for football, basketball and jackpots. Play responsibly — predictions are not guarantees. 18+ only.</p>
       </div>
-      {[["Predictions", [["Football", "/predictions?sport=football"], ["Basketball", "/predictions?sport=basketball"], ["Jackpots", "/jackpots"]]], ["Company", [["About Us", "/about"], ["Blog", "/blog"], ["Pricing", "/pricing"]]], ["Account", [["Login", "/login"], ["Join Now", "/join"], ["Results", "/results"]]]].map(([h, ls]) => (
+      {[["Predictions", [["Football", "/predictions?sport=football"], ["Basketball", "/predictions?sport=basketball"], ["Jackpots", "/jackpots"]]], ["Company", [["About Us", "/about"], ["Blog", "/blog"], ["Pricing", "/pricing"]]], ["Account", [["Login", "/sign-in"], ["Join Now", "/sign-up"], ["My account", "/account"]]]].map(([h, ls]) => (
         <div key={h}>
           <div className="font-display font-bold mb-4">{h}</div>
           {ls.map(([l, to]) => <Link key={l} to={to} className="block text-sm text-zinc-400 hover:text-green py-1.5 transition-colors">{l}</Link>)}
@@ -88,11 +89,23 @@ const Footer = () => (
   </footer>
 );
 
+const AnnouncementBar = () => {
+  const { data } = useApi("/announcements", []);
+  const a = Array.isArray(data) ? data[0] : null;
+  if (!a) return null;
+  return (
+    <div data-testid="announcement-bar" className={`text-center text-sm px-4 py-2.5 ${a.level === "warning" ? "bg-red-500/15 text-red-200" : a.level === "promo" ? "bg-[var(--gold)]/15 text-gold" : "bg-[var(--green)]/10 text-green"}`}>
+      <span className="font-semibold">{a.title}</span>{a.body && <span className="text-zinc-200"> — {a.body}</span>}
+    </div>
+  );
+};
+
 export default function Layout() {
   useSmooth();
   return (
     <div className="min-h-screen bg-[#050807] text-white overflow-x-clip">
       <Navbar />
+      <AnnouncementBar />
       <main><Outlet /></main>
       <Footer />
       <BottomNav />

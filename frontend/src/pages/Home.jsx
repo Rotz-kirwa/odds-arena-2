@@ -3,8 +3,8 @@ import { Link } from "react-router-dom";
 import { motion, useScroll, useTransform, useMotionValue, useSpring } from "framer-motion";
 import Marquee from "react-fast-marquee";
 import { ArrowRight, Target, Shield, Trophy, CalendarDays, Brain, LineChart, BellRing, Gift } from "lucide-react";
-import { IMG, FOOTBALL } from "../data/mock";
-import { useApi } from "../lib/api";
+import { IMG } from "../data/mock";
+import { useApi, timeOf } from "../lib/api";
 import { Reveal, TeamBadge, Flag, SectionEyebrow } from "../components/Bits";
 import { SportBadge, toneOf } from "../components/SportIcons";
 import { TrustBar, CtaBanner } from "../components/Layout";
@@ -142,8 +142,8 @@ const EditorialMarquee = () => (
 );
 
 const TopMatches = () => {
-  const { data } = useApi("/matches?sport=football", { items: FOOTBALL });
-  const list = (Array.isArray(data?.items) ? data.items : []).slice().sort((a, b) => b.conf - a.conf).slice(0, 5);
+  const { data } = useApi("/predictions?sport=football", { items: [] });
+  const list = (Array.isArray(data?.items) ? data.items : []).map((p) => ({ ...p, time: timeOf(p.kickoff) })).sort((a, b) => a.locked - b.locked || (b.probability || 0) - (a.probability || 0)).slice(0, 5);
   return (
   <Reveal className="panel p-4 sm:p-8" data-testid="top-matches">
     <div className="flex items-center justify-between pb-4 sm:pb-5 border-b border-white/10">
@@ -160,8 +160,8 @@ const TopMatches = () => {
           </div>
         </div>
         <div className="text-center rounded-lg bg-[var(--green)]/10 ring-1 ring-[var(--green)]/30 px-3 py-2 min-w-[86px]">
-          <div className="font-display text-xl font-bold text-green">{Number(m.odds).toFixed(2)}</div>
-          <div className="text-[11px] text-zinc-300 leading-tight mt-0.5 max-w-[86px] truncate">{m.pick === "1" ? `${m.home} Win` : m.pick === "2" ? `${m.away} Win` : `Pick ${m.pick}`}</div>
+          <div className="font-display text-xl font-bold text-green">{m.locked ? "VIP" : `${Math.round(m.probability)}%`}</div>
+          <div className="text-[11px] text-zinc-300 leading-tight mt-0.5 max-w-[86px] truncate">{m.locked ? "Premium pick" : m.label}</div>
         </div>
       </div>
       <motion.div initial={{ opacity: 0, x: -16 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} transition={{ delay: i * 0.07, duration: 0.6 }}
@@ -175,8 +175,8 @@ const TopMatches = () => {
           </div>
         </div>
         <div className="col-span-2 md:col-span-1 flex items-center justify-between bg-white/[0.03] rounded-lg px-4 py-2.5">
-          <div className="text-sm leading-tight">{m.pick === "1" ? m.home : m.pick === "2" ? m.away : "Draw / Double"}<div className="text-green">{m.pick === "X" ? "Pick X" : m.pick === "1" || m.pick === "2" ? "Win" : m.pick}</div></div>
-          <span className="font-display text-xl font-bold text-green bg-[var(--green)]/10 ring-1 ring-[var(--green)]/30 rounded-md px-4 py-1.5">{Number(m.odds).toFixed(2)}</span>
+          <div className="text-sm leading-tight">{m.locked ? "Premium pick" : m.label}<div className="text-green">{m.market}</div></div>
+          <span className="font-display text-xl font-bold text-green bg-[var(--green)]/10 ring-1 ring-[var(--green)]/30 rounded-md px-4 py-1.5">{m.locked ? "VIP" : `${Math.round(m.probability)}%`}</span>
         </div>
       </motion.div>
       </Link>

@@ -1,132 +1,233 @@
-import base64
 import os
 import re
-import uuid
-from datetime import datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
+from datetime import datetime, timedelta
 
 import httpx
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, field_validator
 
-PLANS = {
-    "football": {"name": "Football Daily", "price": 50, "days": 1, "sports": ["football"]},
-    "basketball": {"name": "Basketball Daily", "price": 40, "days": 1, "sports": ["basketball"]},
-    "jackpot": {"name": "Jackpot Daily", "price": 60, "days": 1, "sports": ["jackpots"]},
-    "weekly": {"name": "Weekly All-Access", "price": 500, "days": 7, "sports": ["football", "basketball", "jackpots"]},
-    "monthly": {"name": "Monthly All-Access", "price": 1000, "days": 30, "sports": ["football", "basketball", "jackpots"]},
-}
+from core import current_member, db, get_settings, hit, client_ip, new_id, notify, now, now_iso, rate_limit
+
+PAYHERO = "https://backend.payhero.co.ke"
+router = APIRouter(prefix="/api")
 
 
 def normalize_phone(value: str) -> str:
     digits = re.sub(r"\D", "", value or "")
-    if digits.startswith("0"):
-        digits = "254" + digits[1:]
-    if not re.fullmatch(r"254[17]\d{8}", digits):
+    if digits.startswith("254"):
+        digits = "0" + digits[3:]
+    if not re.fullmatch(r"0[17]\d{8}", digits):
         raise ValueError("Use a Kenyan number such as 0712345678")
     return digits
 
 
-class PayRequest(BaseModel):
+def _auth() -> str:
+    tok = os.environ.get("PAYHERO_BASIC_TOKEN", "").strip()
+    if not tok:
+        raise HTTPException(503, "Payments are not configured yet")
+    return tok if tok.lower().startswith("basic ") else f"Basic {tok}"
+
+
+async def payhero(method: str, path: str, **kw) -> dict:
+    try:
+        async with httpx.AsyncClient(base_url=PAYHERO, timeout=25) as c:
+            r = await c.request(method, path, headers={"Authorization": _auth(), "Content-Type": "application/json"}, **kw)
+    except httpx.HTTPError:
+        await db.api_calls.insert_one({"provider": "payhero", "endpoint": path, "status": 0, "ok": False, "at": now_iso()})
+        raise HTTPException(502, "Payment provider unreachable, please try again")
+    await db.api_calls.insert_one({"provider": "payhero", "endpoint": path, "status": r.status_code, "ok": r.is_success, "at": now_iso()})
+    try:
+        body = r.json()
+    except ValueError:
+        body = {}
+    if r.status_code in (401, 403):
+        raise HTTPException(503, "Payment provider rejected our credentials")
+    if r.is_error:
+        raise HTTPException(404 if r.status_code == 404 else 502, body.get("error_message") or "Payment provider error")
+    return body
+
+
+async def channel_id() -> int:
+    st = await get_settings()
+    cid = st.get("payhero_channel_id") or os.environ.get("PAYHERO_CHANNEL_ID")
+    if not cid:
+        raise HTTPException(503, "Payments are not configured yet")
+    return int(cid)
+
+
+async def activate(payment: dict, actor: str = "payment") -> dict | None:
+    """Idempotently turn a verified payment into subscription time (renewals extend the current expiry)."""
+    p = await db.payments.find_one_and_update({"id": payment["id"], "activated": {"$ne": True}, "status": "success"},
+                                              {"$set": {"activated": True}})
+    if not p:
+        return None
+    pkg = await db.packages.find_one({"id": p["package_id"]}, {"_id": 0})
+    latest = await db.subscriptions.find_one({"user_id": p["user_id"], "package_id": pkg["id"], "expires_at": {"$gt": now_iso()},
+                                              "revoked": {"$ne": True}}, sort=[("expires_at", -1)])
+    start = datetime.fromisoformat(latest["expires_at"]) if latest else now()
+    sub = {"id": new_id(), "user_id": p["user_id"], "package_id": pkg["id"], "package": pkg["name"], "sports": pkg["sports"],
+           "starts_at": start.isoformat(), "expires_at": (start + timedelta(days=int(pkg["days"]))).isoformat(),
+           "payment_id": p["id"], "source": actor, "created_at": now_iso()}
+    await db.subscriptions.insert_one(dict(sub))
+    await notify(p["user_id"], "Premium activated", f"{pkg['name']} is active until {sub['expires_at'][:16].replace('T', ' ')} UTC.")
+    return sub
+
+
+async def _mark(payment: dict, status: dict):
+    st = (status.get("status") or "").upper()
+    if st == "SUCCESS":
+        if int(float(status.get("amount") or 0)) < int(payment["amount"]):
+            await db.payments.update_one({"id": payment["id"]}, {"$set": {"status": "failed", "failure": "Amount mismatch"}})
+            return
+        code = status.get("provider_reference") or status.get("third_party_reference")
+        await db.payments.update_one({"id": payment["id"], "status": {"$ne": "success"}},
+                                     {"$set": {"status": "success", "mpesa_code": code, "verified_at": now_iso()}})
+        await activate({**payment, "status": "success"})
+    elif st == "FAILED":
+        await db.payments.update_one({"id": payment["id"], "status": "queued"}, {"$set": {"status": "failed", "failure": "Cancelled or failed"}})
+
+
+class StkIn(BaseModel):
+    package_id: str
     phone: str
-    plan_id: str
 
     @field_validator("phone")
     @classmethod
-    def _phone(cls, v):
+    def _p(cls, v):
         return normalize_phone(v)
 
 
-def build_router(db):
-    r = APIRouter(prefix="/api")
+class CodeIn(BaseModel):
+    package_id: str
+    code: str
 
-    def cfg():
-        keys = ["DARAJA_CONSUMER_KEY", "DARAJA_CONSUMER_SECRET", "DARAJA_PASSKEY", "DARAJA_SHORTCODE", "DARAJA_BASE_URL"]
-        vals = {k: os.environ.get(k) for k in keys}
-        if not all(vals.values()):
-            raise HTTPException(503, "M-Pesa is not configured yet")
-        return vals
+    @field_validator("code")
+    @classmethod
+    def _c(cls, v):
+        v = v.strip().upper()
+        if not re.fullmatch(r"[A-Z0-9]{8,12}", v):
+            raise ValueError("Enter the M-Pesa code from your SMS, e.g. UL3PB4DAYY")
+        return v
 
-    async def token(c):
-        async with httpx.AsyncClient(timeout=15) as h:
-            res = await h.get(f"{c['DARAJA_BASE_URL']}/oauth/v1/generate", params={"grant_type": "client_credentials"},
-                              auth=(c["DARAJA_CONSUMER_KEY"], c["DARAJA_CONSUMER_SECRET"]))
-            res.raise_for_status()
-            return res.json()["access_token"]
 
-    @r.get("/plans")
-    async def plans():
-        return [{"id": k, **v} for k, v in PLANS.items()]
+async def _package(pid: str) -> dict:
+    pkg = await db.packages.find_one({"id": pid, "active": True}, {"_id": 0})
+    if not pkg or int(pkg["price"]) <= 0:
+        raise HTTPException(400, "Unknown package")
+    return pkg
 
-    @r.post("/payments/stk")
-    async def start(body: PayRequest, request: Request):
-        plan = PLANS.get(body.plan_id)
-        if not plan:
-            raise HTTPException(400, "Unknown plan")
-        c = cfg()
-        ts = datetime.now(ZoneInfo("Africa/Nairobi")).strftime("%Y%m%d%H%M%S")
-        pw = base64.b64encode(f"{c['DARAJA_SHORTCODE']}{c['DARAJA_PASSKEY']}{ts}".encode()).decode()
-        host = request.headers.get("x-forwarded-host") or request.headers.get("host")
-        callback = f"https://{host}/api/pay/hook/{os.environ['CALLBACK_SECRET']}"
-        pid = str(uuid.uuid4())
-        await db.payments.insert_one({"id": pid, "phone": body.phone, "plan_id": body.plan_id, "amount": plan["price"],
-                                      "status": "initiated", "created_at": datetime.now(timezone.utc).isoformat()})
-        payload = {"BusinessShortCode": int(c["DARAJA_SHORTCODE"]), "Password": pw, "Timestamp": ts,
-                   "TransactionType": "CustomerPayBillOnline", "Amount": plan["price"], "PartyA": body.phone,
-                   "PartyB": int(c["DARAJA_SHORTCODE"]), "PhoneNumber": body.phone, "CallBackURL": callback,
-                   "AccountReference": "OddsArena", "TransactionDesc": plan["name"][:13]}
+
+@router.get("/payments/methods")
+async def methods():
+    """Payment options for the checkout: STK push plus the account's channel details for manual payment."""
+    out = {"stk": False, "manual": None}
+    try:
+        cid = await channel_id()
+        body = await payhero("GET", "/api/v2/payment_channels", params={"is_active": "true"})
+    except HTTPException:
+        return out
+    out["stk"] = True
+    for ch in body.get("payment_channels") or []:
+        if int(ch.get("id", 0)) == cid:
+            out["manual"] = {"type": ch.get("channel_type"), "short_code": ch.get("short_code"),
+                             "account_number": ch.get("account_number"), "name": ch.get("description")}
+    return out
+
+
+@router.post("/payments/stk", dependencies=[Depends(rate_limit("stk", 4, 60))])
+async def stk(body: StkIn, request: Request, member: dict = Depends(current_member)):
+    pkg = await _package(body.package_id)
+    if not hit(f"stk-phone:{body.phone}", 5, 3600):
+        raise HTTPException(429, "Too many payment attempts for this number. Try again later.")
+    pid = new_id()
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host")
+    pay = {"id": pid, "user_id": member["user_id"], "phone": body.phone, "package_id": pkg["id"], "package": pkg["name"],
+           "amount": int(pkg["price"]), "method": "stk", "status": "queued", "created_at": now_iso(), "ip": client_ip(request)}
+    await db.payments.insert_one(dict(pay))
+    try:
+        res = await payhero("POST", "/api/v2/payments", json={
+            "amount": int(pkg["price"]), "phone_number": body.phone, "channel_id": await channel_id(), "provider": "m-pesa",
+            "external_reference": pid, "customer_name": member.get("name") or "Odds Arena member",
+            "callback_url": f"https://{host}/api/pay/payhero/{os.environ['CALLBACK_SECRET']}"})
+    except HTTPException:
+        await db.payments.update_one({"id": pid}, {"$set": {"status": "failed", "failure": "Could not start"}})
+        raise
+    await db.payments.update_one({"id": pid}, {"$set": {"reference": res.get("reference"), "checkout_request_id": res.get("CheckoutRequestID")}})
+    return {"id": pid, "status": "queued"}
+
+
+@router.post("/payments/verify-code", dependencies=[Depends(rate_limit("code", 5, 60))])
+async def verify_code(body: CodeIn, member: dict = Depends(current_member)):
+    pkg = await _package(body.package_id)
+    if await db.payments.find_one({"mpesa_code": body.code}):
+        raise HTTPException(409, "This M-Pesa code has already been used")
+    try:
+        status = await payhero("GET", "/api/v2/transaction-status", params={"reference": body.code})
+    except HTTPException as e:
+        if e.status_code == 404:
+            raise HTTPException(404, "We could not find that payment. Check the code and try again.")
+        raise
+    if (status.get("status") or "").upper() != "SUCCESS":
+        raise HTTPException(400, "That payment is not successful")
+    if int(float(status.get("amount") or 0)) < int(pkg["price"]):
+        raise HTTPException(400, f"Amount paid is less than KSh {pkg['price']}")
+    pay = {"id": new_id(), "user_id": member["user_id"], "phone": status.get("phone_number"), "package_id": pkg["id"],
+           "package": pkg["name"], "amount": int(pkg["price"]), "paid_amount": status.get("amount"), "method": "manual_code",
+           "status": "success", "mpesa_code": body.code, "reference": status.get("reference"), "created_at": now_iso(),
+           "verified_at": now_iso()}
+    try:
+        await db.payments.insert_one(dict(pay))
+    except Exception:
+        raise HTTPException(409, "This M-Pesa code has already been used")
+    sub = await activate(pay)
+    return {"status": "success", "subscription": sub and {k: sub[k] for k in ("package", "expires_at")}}
+
+
+@router.get("/payments/{pid}")
+async def payment_status(pid: str, member: dict = Depends(current_member)):
+    p = await db.payments.find_one({"id": pid, "user_id": member["user_id"]}, {"_id": 0})
+    if not p:
+        raise HTTPException(404, "Not found")
+    age = (now() - datetime.fromisoformat(p["created_at"])).total_seconds()
+    if p["status"] == "queued" and p.get("reference") and age > 15:
         try:
-            tk = await token(c)
-            async with httpx.AsyncClient(timeout=20) as h:
-                res = await h.post(f"{c['DARAJA_BASE_URL']}/mpesa/stkpush/v1/processrequest", json=payload,
-                                   headers={"Authorization": f"Bearer {tk}"})
-            data = res.json()
-        except Exception:
-            await db.payments.update_one({"id": pid}, {"$set": {"status": "failed_to_start"}})
-            raise HTTPException(502, "Unable to reach M-Pesa, please try again")
-        if res.status_code >= 400 or data.get("ResponseCode") != "0":
-            await db.payments.update_one({"id": pid}, {"$set": {"status": "failed_to_start"}})
-            raise HTTPException(502, data.get("errorMessage") or "M-Pesa rejected the request")
-        await db.payments.update_one({"id": pid}, {"$set": {"status": "pending", "checkout_request_id": data.get("CheckoutRequestID")}})
-        return {"status": "pending", "checkout_request_id": data.get("CheckoutRequestID")}
+            await _mark(p, await payhero("GET", "/api/v2/transaction-status", params={"reference": p["reference"]}))
+        except HTTPException:
+            pass
+        p = await db.payments.find_one({"id": pid}, {"_id": 0})
+    if p["status"] == "queued" and age > 600:
+        await db.payments.update_one({"id": pid, "status": "queued"}, {"$set": {"status": "failed", "failure": "Timed out"}})
+        p["status"] = "failed"
+    return {k: p.get(k) for k in ("id", "status", "package", "amount", "mpesa_code", "failure", "created_at")}
 
-    @r.post("/pay/hook/{secret}")
-    async def hook(secret: str, request: Request):
-        if secret != os.environ["CALLBACK_SECRET"]:
-            raise HTTPException(404)
-        cb = (await request.json()).get("Body", {}).get("stkCallback", {})
-        cid = cb.get("CheckoutRequestID")
-        pay = await db.payments.find_one({"checkout_request_id": cid}, {"_id": 0}) if cid else None
-        if not pay or pay["status"] in ("completed", "failed"):
-            return {"ResultCode": 0, "ResultDesc": "Accepted"}
-        items = {i.get("Name"): i.get("Value") for i in cb.get("CallbackMetadata", {}).get("Item", [])}
-        ok = cb.get("ResultCode") == 0 and items.get("MpesaReceiptNumber")
-        await db.payments.update_one({"checkout_request_id": cid}, {"$set": {
-            "status": "completed" if ok else "failed", "result_description": cb.get("ResultDesc"),
-            "receipt": items.get("MpesaReceiptNumber")}})
-        if ok:
-            plan = PLANS[pay["plan_id"]]
-            now = datetime.now(timezone.utc)
-            await db.subscriptions.update_one({"checkout_request_id": cid}, {"$setOnInsert": {
-                "checkout_request_id": cid, "phone": pay["phone"], "plan_id": pay["plan_id"], "sports": plan["sports"],
-                "starts_at": now.isoformat(), "expires_at": (now + timedelta(days=plan["days"])).isoformat()}}, upsert=True)
-        return {"ResultCode": 0, "ResultDesc": "Accepted"}
 
-    @r.get("/payments/{checkout_id}")
-    async def status(checkout_id: str):
-        p = await db.payments.find_one({"checkout_request_id": checkout_id}, {"_id": 0, "status": 1, "receipt": 1, "result_description": 1, "plan_id": 1})
-        if not p:
-            raise HTTPException(404, "Payment not found")
-        return p
+@router.post("/pay/payhero/{secret}")
+async def callback(secret: str, request: Request):
+    if secret != os.environ["CALLBACK_SECRET"]:
+        raise HTTPException(404)
+    body = await request.json()
+    resp = body.get("response") or {}
+    ref = resp.get("User_Reference") or resp.get("ExternalReference")
+    pay = await db.payments.find_one({"id": ref}, {"_id": 0}) if ref else None
+    await db.webhook_events.insert_one({"provider": "payhero", "payment_id": ref, "status": body.get("status"), "at": now_iso()})
+    if not pay or pay["status"] != "queued":
+        return {"received": True}
+    lookup = resp.get("Transaction_Reference") or resp.get("MPESA_Reference") or pay.get("reference")
+    if not body.get("status") and not lookup:
+        await _mark(pay, {"status": "FAILED"})
+        return {"received": True}
+    try:
+        await _mark(pay, await payhero("GET", "/api/v2/transaction-status", params={"reference": lookup}))
+    except HTTPException:
+        pass
+    return {"received": True}
 
-    @r.get("/access/{phone}")
-    async def access(phone: str):
+
+async def reconcile_queued():
+    """Background check for payments whose callback never arrived."""
+    cutoff = (now() - timedelta(seconds=30)).isoformat()
+    for p in await db.payments.find({"status": "queued", "created_at": {"$lt": cutoff}, "reference": {"$ne": None}}, {"_id": 0}).to_list(50):
         try:
-            ph = normalize_phone(phone)
-        except ValueError as e:
-            raise HTTPException(400, str(e))
-        now = datetime.now(timezone.utc).isoformat()
-        subs = await db.subscriptions.find({"phone": ph, "expires_at": {"$gt": now}}, {"_id": 0, "plan_id": 1, "sports": 1, "expires_at": 1}).to_list(50)
-        return {"phone": ph, "active": bool(subs), "plans": subs}
-
-    return r
+            await _mark(p, await payhero("GET", "/api/v2/transaction-status", params={"reference": p["reference"]}))
+        except HTTPException:
+            continue

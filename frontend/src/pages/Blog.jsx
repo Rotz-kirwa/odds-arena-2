@@ -2,7 +2,9 @@ import { useState } from "react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
 import { ArrowUpRight, Clock, Mail } from "lucide-react";
-import { POSTS } from "../data/mock";
+import { IMG } from "../data/mock";
+import { useApi } from "../lib/api";
+const COVERS = { Football: IMG.footballer, Basketball: IMG.basketballer, Jackpot: IMG.trophy, Strategy: IMG.lock };
 import { Reveal, SectionEyebrow } from "../components/Bits";
 
 const CATS = ["All", "Football", "Basketball", "Jackpot", "Strategy"];
@@ -25,8 +27,20 @@ const Card = ({ p, i }) => (
 
 export default function BlogPage() {
   const [cat, setCat] = useState("All");
+  const { data: raw } = useApi("/posts", []);
+  const POSTS = (Array.isArray(raw) ? raw : []).map((p) => ({ ...p, cat: p.category, img: p.cover || COVERS[p.category] || IMG.ball, date: (p.created_at || "").slice(5, 10), read: `${Math.max(1, Math.round((p.body || "").split(/\s+/).length / 200))} min` }));
+  const [open, setOpen] = useState(null);
   const [featured, ...rest] = POSTS;
   const list = (cat === "All" ? rest : POSTS.filter((p) => p.cat === cat));
+  if (open) return (
+    <article className="max-w-3xl mx-auto px-4 sm:px-6 pt-10 pb-10" data-testid="blog-article">
+      <button onClick={() => setOpen(null)} className="text-sm text-green" data-testid="blog-back-btn">← All articles</button>
+      <div className="text-sm text-zinc-400 mt-6">{open.cat} · {open.date}</div>
+      <h1 className="font-display text-3xl sm:text-5xl font-bold mt-2">{open.title}</h1>
+      <img src={open.img} alt="" className="w-full rounded-xl mt-6 aspect-[16/9] object-cover" />
+      <div className="mt-6 text-zinc-200 leading-relaxed space-y-4">{(open.body || open.excerpt).split(/\n+/).map((t, i) => <p key={i}>{t}</p>)}</div>
+    </article>
+  );
   return (
     <div className="max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-10 pt-10 md:pt-12 pb-6 md:pb-28" data-testid="blog-page">
       <SectionEyebrow>The Odds Arena Journal</SectionEyebrow>
@@ -34,7 +48,7 @@ export default function BlogPage() {
         <motion.span className="block" initial={{ y: "100%" }} animate={{ y: 0 }} transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}>Insights <span className="text-green">& Tips</span></motion.span>
       </h1>
 
-      {cat === "All" && (
+      {cat === "All" && featured && (
         <Reveal className="mt-10">
           <article className="relative overflow-hidden rounded-[14px] border border-white/10 grid md:grid-cols-2 group" data-testid="blog-featured">
             <div className="relative h-52 md:h-[420px] overflow-hidden"><img src={featured.img} alt={featured.title} className="w-full h-full object-cover transition-transform duration-[1.2s] group-hover:scale-105" /></div>
@@ -42,7 +56,7 @@ export default function BlogPage() {
               <span className="text-xs tracking-[0.2em] text-green font-semibold">FEATURED · {featured.cat.toUpperCase()}</span>
               <h2 className="font-display text-2xl sm:text-4xl font-bold mt-3 sm:mt-4 leading-tight">{featured.title}</h2>
               <p className="text-zinc-300 mt-4 leading-relaxed">{featured.excerpt}</p>
-              <button onClick={() => toast("Full articles coming soon")} data-testid="blog-featured-read-btn" className="mt-8 self-start btn-green rounded-lg px-6 py-3 inline-flex items-center gap-2">Read article <ArrowUpRight size={18} /></button>
+              <button onClick={() => setOpen(featured)} data-testid="blog-featured-read-btn" className="mt-8 self-start btn-green rounded-lg px-6 py-3 inline-flex items-center gap-2">Read article <ArrowUpRight size={18} /></button>
             </div>
           </article>
         </Reveal>
@@ -56,7 +70,8 @@ export default function BlogPage() {
         ))}
       </div>
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-12 mt-8">
-        {list.map((p, i) => <Card key={p.id} p={p} i={i} />)}
+        {list.map((p, i) => <div key={p.id} onClick={() => setOpen(p)}><Card p={p} i={i} /></div>)}
+        {POSTS.length === 0 && <p className="text-zinc-400" data-testid="blog-empty">No articles published yet.</p>}
       </div>
 
       <Reveal className="panel mt-20 p-7 sm:p-10 flex flex-col md:flex-row md:items-center gap-6 justify-between" data-testid="newsletter">

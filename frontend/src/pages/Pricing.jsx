@@ -2,7 +2,19 @@ import { useState } from "react";
 import { PayDialog } from "../components/PayDialog";
 import { motion } from "framer-motion";
 import { ArrowRight, ShieldCheck, Check } from "lucide-react";
-import { PLANS, IMG } from "../data/mock";
+import { IMG } from "../data/mock";
+import { useApi } from "../lib/api";
+import { useMe } from "../lib/me";
+import { useNavigate } from "react-router-dom";
+
+const toCard = (k) => {
+  const s = k.sports || [];
+  const all = s.length >= 3;
+  const tone = all ? "solid" : s[0] === "basketball" ? "orange" : s[0] === "jackpots" ? "gold" : "green";
+  const icon = all ? (k.days >= 30 ? "crown" : "gem") : s[0] === "basketball" ? "basketball" : s[0] === "jackpots" ? "trophy" : "football";
+  return { ...k, title: k.name, subTitle: k.price === 0 ? "Plan" : all ? "" : "Premium", sub: s.length ? s.join(" + ") : "Free predictions",
+    per: k.price === 0 ? "" : `/${k.days} day${k.days === 1 ? "" : "s"}`, tone, icon, group: all ? "all" : "daily" };
+};
 import { Reveal } from "../components/Bits";
 import { SportBadge, toneOf } from "../components/SportIcons";
 import { TrustBar, CtaBanner } from "../components/Layout";
@@ -35,6 +47,11 @@ const PlanCard = ({ p, i, onPick }) => {
 export default function PricingPage() {
   const [tab, setTab] = useState("daily");
   const [picked, setPicked] = useState(null);
+  const { data: pk } = useApi("/packages", []);
+  const { signedIn } = useMe();
+  const go = useNavigate();
+  const PLANS = (Array.isArray(pk) ? pk : []).map(toCard);
+  const pickPlan = (p) => (p.price === 0 ? go(signedIn ? "/predictions" : "/sign-up") : signedIn ? setPicked(p) : go("/sign-in"));
   const plans = tab === "daily" ? PLANS : PLANS.filter((p) => p.group === "all");
   return (
     <div data-testid="pricing-page" className="pb-6 md:pb-24">
@@ -59,8 +76,8 @@ export default function PricingPage() {
         </div>
       </section>
       <div className="max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-10">
-        <div className={`flex sm:grid gap-4 sm:gap-5 overflow-x-auto sm:overflow-visible no-scrollbar snap-x snap-mandatory -mx-4 px-4 sm:mx-0 sm:px-0 pt-4 pb-2 ${tab === "daily" ? "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5" : "sm:grid-cols-2 max-w-3xl mx-auto"}`} data-testid="plans-grid">
-          {plans.map((p, i) => <div key={p.id} className="shrink-0 w-[84%] sm:w-auto snap-center"><PlanCard p={p} i={i} onPick={setPicked} /></div>)}
+        <div className={`flex sm:grid gap-4 sm:gap-5 overflow-x-auto sm:overflow-visible no-scrollbar snap-x snap-mandatory -mx-4 px-4 sm:mx-0 sm:px-0 pt-4 pb-2 ${tab === "daily" ? "sm:grid-cols-2 lg:grid-cols-3" : "sm:grid-cols-2 max-w-3xl mx-auto"}`} data-testid="plans-grid">
+          {plans.map((p, i) => <div key={p.id} className="shrink-0 w-[84%] sm:w-auto snap-center"><PlanCard p={p} i={i} onPick={pickPlan} /></div>)}
         </div>
         <p className="sm:hidden text-center text-xs text-zinc-400 mt-2" data-testid="plans-swipe-hint">Swipe to see all {plans.length} plans →</p>
         <div className="mt-8"><TrustBar /></div>
