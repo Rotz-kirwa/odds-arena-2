@@ -17,7 +17,7 @@ const Editor = ({ p, onDone }) => {
     <form onSubmit={save} className="grid sm:grid-cols-2 gap-4" data-testid="package-editor">
       <Field label="Name" className="sm:col-span-2"><Input required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} data-testid="pk-name" /></Field>
       <Field label="Price (KSh)" hint="0 = free tier"><Input required type="number" min="0" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} data-testid="pk-price" /></Field>
-      <Field label="Days of access"><Input required type="number" min="0" value={f.days} onChange={(e) => setF({ ...f, days: e.target.value })} data-testid="pk-days" /></Field>
+      <Field label="Days of access"><Input required type="number" min={Number(f.price) > 0 ? "1" : "0"} value={f.days} onChange={(e) => setF({ ...f, days: e.target.value })} data-testid="pk-days" /></Field>
       <Field label="Unlocks premium for" className="sm:col-span-2">
         <div className="flex flex-wrap gap-2">{SPORTS.map((s) => { const on = f.sports.includes(s); return (
           <button type="button" key={s} onClick={() => setF({ ...f, sports: on ? f.sports.filter((x) => x !== s) : [...f.sports, s] })} data-testid={`pk-sport-${s}`}
@@ -27,19 +27,19 @@ const Editor = ({ p, onDone }) => {
       <Field label="Badge (optional)"><Input value={f.badge || ""} onChange={(e) => setF({ ...f, badge: e.target.value })} placeholder="Most popular" data-testid="pk-badge" /></Field>
       <Field label="Order"><Input type="number" value={f.sort ?? 0} onChange={(e) => setF({ ...f, sort: e.target.value })} data-testid="pk-sort" /></Field>
       <Field label="Visibility" className="sm:col-span-2"><Select value={f.active ? "on" : "off"} onChange={(e) => setF({ ...f, active: e.target.value === "on" })} options={[["on", "Shown on pricing page"], ["off", "Hidden"]]} data-testid="pk-active" /></Field>
-      <div className="sm:col-span-2 flex gap-2 pt-2"><Btn disabled={busy} data-testid="pk-save">Save package</Btn><Btn type="button" tone="ghost" onClick={onDone}>Cancel</Btn></div>
+      <div className="sm:col-span-2 flex gap-2 pt-2"><Btn disabled={busy || (Number(f.price) > 0 && !f.sports.length)} data-testid="pk-save">Save package</Btn><Btn type="button" tone="ghost" onClick={onDone}>Cancel</Btn></div>
     </form>
   );
 };
 
 export default function PackagesAdmin() {
-  const { data, loading, reload } = useApi("/admin/packages", []);
+  const { data, loading, error, reload } = useApi("/admin/packages", []);
   const [edit, setEdit] = useState(null);
   const list = Array.isArray(data) ? data : [];
   return (
     <div data-testid="admin-packages">
       <PageHead eyebrow="Pricing" title="Packages" sub="Buying a package unlocks premium picks for its sports. Buying again adds the days on top." actions={<Btn onClick={() => setEdit({ name: "", price: 0, days: 1, sports: [], features: [], active: true, sort: 9 })} data-testid="new-package-btn"><Plus size={16} />New package</Btn>} />
-      {loading && !list.length ? <Skeleton rows={3} /> : list.length ? (
+      {error ? <Btn onClick={reload}>Retry packages</Btn> : loading && !list.length ? <Skeleton rows={3} /> : list.length ? (
         <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-4">
           {list.map((p) => (
             <div key={p.id} className={`a-panel a-panel-hover p-5 flex flex-col ${p.badge ? "a-glow" : ""}`} data-testid={`package-${p.id}`}>

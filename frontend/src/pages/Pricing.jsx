@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { PayDialog } from "../components/PayDialog";
 import { motion } from "framer-motion";
 import { ArrowRight, ShieldCheck, Check } from "lucide-react";
@@ -47,12 +47,23 @@ const PlanCard = ({ p, i, onPick }) => {
 export default function PricingPage() {
   const [tab, setTab] = useState("daily");
   const [picked, setPicked] = useState(null);
-  const { data: pk } = useApi("/packages", []);
-  const { signedIn } = useMe();
+  const { data: pk, loading, error, reload } = useApi("/packages", []);
+  const { signedIn, me, error: accountError, reload: reloadAccount } = useMe();
   const go = useNavigate();
+  const [recovery, setRecovery] = useState(() => new URLSearchParams(window.location.search).get("check"));
+  const { data: history, loading: checking } = useApi(recovery && me ? "/me/payments" : null, []);
+  useEffect(() => {
+    const payment = history.find(p => p.id === recovery);
+    const plan = pk?.find?.(p => p.id === payment?.package_id);
+    if (recovery && me && plan && payment) {
+      localStorage.setItem("oa-payment:" + me.user_id + ":" + plan.id, payment.id);
+      setPicked(plan);
+      setRecovery(null);
+    }
+  }, [me, pk, recovery, history]);
   const PLANS = (Array.isArray(pk) ? pk : []).map(toCard);
-  const pickPlan = (p) => (p.price === 0 ? go(signedIn ? "/predictions" : "/sign-up") : signedIn ? setPicked(p) : go("/sign-in"));
-  const plans = tab === "daily" ? PLANS : PLANS.filter((p) => p.group === "all");
+  const pickPlan = (p) => (p.price === 0 ? go(signedIn ? "/predictions" : "/sign-up") : signedIn && me ? setPicked(p) : go("/sign-in"));
+  const plans = PLANS.filter((p) => p.group === tab);
   return (
     <div data-testid="pricing-page" className="pb-6 md:pb-24">
       <section className="relative overflow-hidden grain">
@@ -63,7 +74,7 @@ export default function PricingPage() {
           <h1 className="font-display font-black text-[36px] sm:text-6xl lg:text-7xl tracking-tight leading-none overflow-hidden">
             <motion.span className="inline-block" initial={{ y: "100%" }} animate={{ y: 0 }} transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}>PRICING <span className="text-green">PLANS</span></motion.span>
           </h1>
-          <p className="text-zinc-200 mt-4 sm:mt-5 text-[15px] sm:text-lg max-w-xl mx-auto">Choose the perfect plan to boost your wins with our AI-powered predictions. Accurate. Reliable. Profitable.</p>
+          <p className="text-zinc-200 mt-4 sm:mt-5 text-[15px] sm:text-lg max-w-xl mx-auto">Compare included sports, prices and access periods. Purchases are one-time payments.</p>
           <div className="inline-flex panel !rounded-full p-1 mt-8 relative" data-testid="pricing-toggle">
             {[["daily", "Daily Plans"], ["all", "All-Access Plans"]].map(([k, l]) => (
               <button key={k} onClick={() => setTab(k)} data-testid={`pricing-tab-${k}`} className={`relative px-5 sm:px-10 py-3 rounded-full text-sm sm:text-[15px] transition-colors ${tab === k ? "text-black font-semibold" : "text-zinc-200"}`}>
@@ -72,14 +83,17 @@ export default function PricingPage() {
               </button>
             ))}
           </div>
-          <div className="mt-4 text-zinc-300 text-sm flex items-center justify-center gap-2"><ShieldCheck size={16} className="text-green" />Secure payments • Cancel anytime</div>
+          <div className="mt-4 text-zinc-300 text-sm flex items-center justify-center gap-2"><ShieldCheck size={16} className="text-green" />M-Pesa • No automatic renewal</div>
         </div>
       </section>
       <div className="max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-10">
         <div className={`flex sm:grid gap-4 sm:gap-5 overflow-x-auto sm:overflow-visible no-scrollbar snap-x snap-mandatory -mx-4 px-4 sm:mx-0 sm:px-0 pt-4 pb-2 ${tab === "daily" ? "sm:grid-cols-2 lg:grid-cols-3" : "sm:grid-cols-2 max-w-3xl mx-auto"}`} data-testid="plans-grid">
+          {recovery && !loading && !checking && <p className="text-amber-300">Could not resume this checkout. Check your history before paying again.</p>}
+          {accountError && <button className="text-green" onClick={() => reloadAccount()}>Retry account verification</button>}
+          {error ? <button onClick={reload}>Could not load plans. Retry</button> : loading ? <p>Loading plans…</p> : !plans.length && <p>No plans available in this category.</p>}
           {plans.map((p, i) => <div key={p.id} className="shrink-0 w-[84%] sm:w-auto snap-center"><PlanCard p={p} i={i} onPick={pickPlan} /></div>)}
         </div>
-        <p className="sm:hidden text-center text-xs text-zinc-400 mt-2" data-testid="plans-swipe-hint">Swipe to see all {plans.length} plans →</p>
+        <p className="sm:hidden text-center text-xs text-zinc-400 mt-2" data-testid="plans-swipe-hint">{plans.length > 1 && "Swipe to explore plans →"}</p>
         <div className="mt-8"><TrustBar /></div>
         <div className="mt-6"><CtaBanner /></div>
       </div>

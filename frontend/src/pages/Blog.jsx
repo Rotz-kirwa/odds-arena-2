@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
-import { toast } from "sonner";
-import { ArrowUpRight, Clock, Mail } from "lucide-react";
+
+import { ArrowUpRight, Clock } from "lucide-react";
 import { IMG } from "../data/mock";
 import { useApi } from "../lib/api";
 const COVERS = { Football: IMG.footballer, Basketball: IMG.basketballer, Jackpot: IMG.trophy, Strategy: IMG.lock };
@@ -27,7 +27,7 @@ const Card = ({ p, i }) => (
 
 export default function BlogPage() {
   const [cat, setCat] = useState("All");
-  const { data: raw } = useApi("/posts", []);
+  const { data: raw, loading, error, reload } = useApi("/posts", []);
   const POSTS = (Array.isArray(raw) ? raw : []).map((p) => ({ ...p, cat: p.category, img: p.cover || COVERS[p.category] || IMG.ball, date: (p.created_at || "").slice(5, 10), read: `${Math.max(1, Math.round((p.body || "").split(/\s+/).length / 200))} min` }));
   const [open, setOpen] = useState(null);
   const [featured, ...rest] = POSTS;
@@ -51,7 +51,7 @@ export default function BlogPage() {
       {cat === "All" && featured && (
         <Reveal className="mt-10">
           <article className="relative overflow-hidden rounded-[14px] border border-white/10 grid md:grid-cols-2 group" data-testid="blog-featured">
-            <div className="relative h-52 md:h-[420px] overflow-hidden"><img src={featured.img} alt={featured.title} className="w-full h-full object-cover transition-transform duration-[1.2s] group-hover:scale-105" /></div>
+            <div className="relative h-52 md:h-[420px] overflow-hidden"><img src={featured.img} alt={featured.title} className="w-full h-full object-cover transition-transform duration-1000 group-hover:scale-105" /></div>
             <div className="panel !rounded-none !border-0 p-7 sm:p-10 flex flex-col justify-center">
               <span className="text-xs tracking-[0.2em] text-green font-semibold">FEATURED · {featured.cat.toUpperCase()}</span>
               <h2 className="font-display text-2xl sm:text-4xl font-bold mt-3 sm:mt-4 leading-tight">{featured.title}</h2>
@@ -70,17 +70,11 @@ export default function BlogPage() {
         ))}
       </div>
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-12 mt-8">
-        {list.map((p, i) => <div key={p.id} onClick={() => setOpen(p)}><Card p={p} i={i} /></div>)}
-        {POSTS.length === 0 && <p className="text-zinc-400" data-testid="blog-empty">No articles published yet.</p>}
+        {list.map((p, i) => <button type="button" className="text-left" key={p.id} onClick={() => setOpen(p)}><Card p={p} i={i} /></button>)}
+        {error ? <button role="alert" onClick={reload}>Could not load articles. Retry</button> : loading ? <p>Loading articles…</p> : !list.length && (!featured || cat !== "All") && <p className="text-zinc-400" data-testid="blog-empty">No articles published yet.</p>}
       </div>
 
-      <Reveal className="panel mt-20 p-7 sm:p-10 flex flex-col md:flex-row md:items-center gap-6 justify-between" data-testid="newsletter">
-        <div><div className="font-display text-2xl font-bold">Get the weekly edge in your inbox</div><p className="text-zinc-400 mt-1">Top picks, jackpot previews and strategy — every Friday.</p></div>
-        <form onSubmit={(e) => { e.preventDefault(); toast.success("Subscribed (demo)"); e.target.reset(); }} className="flex gap-3 w-full md:w-auto">
-          <div className="flex-1 md:w-80 flex items-center gap-2 panel px-4"><Mail size={18} className="text-zinc-400" /><input required type="email" placeholder="you@email.com" data-testid="newsletter-email-input" className="bg-transparent outline-none py-3 w-full text-sm" /></div>
-          <button data-testid="newsletter-submit-btn" className="btn-green rounded-lg px-6">Subscribe</button>
-        </form>
-      </Reveal>
+
     </div>
   );
 }

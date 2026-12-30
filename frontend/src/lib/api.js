@@ -1,44 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
-import axios from "axios";
+import { createClient } from "../admin/lib/client";
+export { errMsg } from "../admin/lib/client";
 
-const BASE = process.env.REACT_APP_BACKEND_URL;
-export const api = axios.create({ baseURL: BASE ? `${BASE}/api` : undefined, timeout: 40000 });
-
-let tokenGetter = null;
-let readyResolve;
-const authReady = new Promise((r) => { readyResolve = r; });
-export const markAuthReady = () => readyResolve();
-export const setTokenGetter = (fn) => { tokenGetter = fn; };
-api.interceptors.request.use(async (cfg) => {
-  await Promise.race([authReady, new Promise((r) => setTimeout(r, 4000))]);
-  if (tokenGetter) {
-    try { const t = await tokenGetter(); if (t) cfg.headers.Authorization = `Bearer ${t}`; } catch { /* signed out */ }
-  }
-  return cfg;
-});
-
-export const errMsg = (e, fallback = "Something went wrong") => {
-  const d = e?.response?.data?.detail;
-  if (Array.isArray(d)) return d[0]?.msg?.replace(/^Value error, /, "") || fallback;
-  return typeof d === "string" ? d : fallback;
-};
-
-export const useApi = (path, fallback, deps = []) => {
-  const [state, setState] = useState({ data: fallback, loading: !!BASE && !!path, error: null });
-  const [tick, setTick] = useState(0);
-  const reload = useCallback(() => setTick((t) => t + 1), []);
-  useEffect(() => {
-    if (!BASE || !path) return undefined;
-    let alive = true;
-    setState((s) => ({ ...s, loading: true, error: null }));
-    api.get(path)
-      .then((r) => { if (alive) setState({ data: r.data ?? fallback, loading: false, error: null }); })
-      .catch((e) => { if (alive) setState({ data: fallback, loading: false, error: errMsg(e, "Could not load") }); });
-    return () => { alive = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path, tick, ...deps]);
-  return { ...state, reload };
-};
+export const { api, useApi, setToken: setTokenGetter } = createClient(
+  process.env.REACT_APP_BACKEND_URL || window.location.origin, "public"
+);
 
 const pad = (n) => String(n).padStart(2, "0");
 export const isoDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -49,7 +14,9 @@ export const timeOf = (iso) => { if (!iso) return ""; const d = new Date(iso); r
 export const fmtDateTime = (iso) => (iso ? `${dayLabel(iso)}, ${timeOf(iso)}` : "—");
 
 export const dateTabs = () => {
-  const t = new Date();
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "Africa/Nairobi", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map(p => [p.type, p.value]));
+  const t = new Date(Number(values.year), Number(values.month) - 1, Number(values.day), 12);
   return Array.from({ length: 7 }, (_, i) => {
     const d = new Date(t); d.setDate(t.getDate() + i - 1);
     const name = i === 0 ? "Yesterday" : i === 1 ? "Today" : i === 2 ? "Tomorrow" : WD[d.getDay()];

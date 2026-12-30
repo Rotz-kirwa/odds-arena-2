@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
-import { AnimatePresence, motion } from "framer-motion";
+import * as Dialog from "@radix-ui/react-dialog";
 import { LayoutDashboard, ListChecks, Trophy, Users, Wallet, Package, Megaphone, Settings, Menu, X, LogOut, ExternalLink, Plus } from "lucide-react";
 import { useStaff } from "./lib/session";
 
@@ -65,8 +65,8 @@ export const Shell = ({ items, children }) => {
             <div className="hidden lg:flex items-center gap-2 text-sm text-zinc-400"><span>Admin</span><span>/</span><span className="text-white font-semibold" data-testid="admin-breadcrumb">{current?.[1] || "Overview"}</span></div>
           </div>
           <div className="flex items-center gap-2">
-            <span className="hidden sm:inline-flex items-center gap-2 text-xs text-zinc-300 a-panel px-3 py-1.5 !rounded-full"><span className="w-2 h-2 rounded-full bg-[var(--a-green)] a-pulse" />Live</span>
-            <NavLink to="/admin/predictions?new=1" className="a-btn a-btn-green a-btn-sm sm:!px-4 sm:!py-2" data-testid="admin-quick-create"><Plus size={16} /><span className="hidden sm:inline">New prediction</span></NavLink>
+            <span className="hidden sm:inline-flex items-center gap-2 text-xs text-zinc-300 a-panel px-3 py-1.5 !rounded-full"><span className="w-2 h-2 rounded-full bg-[var(--a-green)] a-pulse" />Staff</span>
+            <NavLink aria-label="New prediction" to="/admin/predictions?new=1" className="a-btn a-btn-green a-btn-sm sm:!px-4 sm:!py-2" data-testid="admin-quick-create"><Plus size={16} /><span className="hidden sm:inline">New prediction</span></NavLink>
           </div>
         </header>
 
@@ -80,21 +80,19 @@ export const Shell = ({ items, children }) => {
         <button onClick={() => setOpen(true)} className="flex flex-col items-center gap-1 py-2.5 text-[11px] text-zinc-300" data-testid="admin-dock-more"><Menu size={19} />More</button>
       </nav>
 
-      <AnimatePresence>
-        {open && (
-          <motion.div className="fixed inset-0 z-50 lg:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <button className="absolute inset-0 bg-black/75" onClick={() => setOpen(false)} aria-label="Close menu" />
-            <motion.aside initial={{ x: "-100%" }} animate={{ x: 0 }} exit={{ x: "-100%" }} transition={{ type: "spring", damping: 30, stiffness: 320 }}
-              className="relative w-[84%] max-w-xs h-full bg-[var(--a-side)] border-r border-white/10 px-3 py-5 flex flex-col justify-between" data-testid="admin-drawer">
+      <Dialog.Root open={open} onOpenChange={setOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-black/75"/>
+          <Dialog.Content aria-describedby={undefined} className="oa-admin fixed left-0 inset-y-0 w-[84%] max-w-xs z-[51] overflow-y-auto px-3 py-5 flex flex-col justify-between" data-testid="admin-drawer">
+            <Dialog.Title className="sr-only">Admin navigation</Dialog.Title>
               <div>
                 <div className="flex items-center justify-between px-3 mb-8"><AdminLogo small /><button onClick={() => setOpen(false)} className="w-9 h-9 grid place-items-center rounded-lg hover:bg-white/5" aria-label="Close" data-testid="admin-drawer-close"><X size={18} /></button></div>
                 <NavList items={items} onNavigate={() => setOpen(false)} />
               </div>
               <div className="space-y-3"><a href={SITE_URL} target="_blank" rel="noreferrer" className="a-nav-link ml-3"><ExternalLink size={16} />View live site</a><UserBox /></div>
-            </motion.aside>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </div>
   );
 };

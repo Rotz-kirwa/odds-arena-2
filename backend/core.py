@@ -1,9 +1,10 @@
 import json
+from contextlib import asynccontextmanager
 import os
 import time
 import uuid
-from collections import defaultdict, deque
-from datetime import datetime, timezone
+import hashlib
+from datetime import datetime, timedelta, timezone
 
 import requests
 from cryptography.fernet import Fernet, InvalidToken
@@ -15,7 +16,7 @@ from starlette.concurrency import run_in_threadpool
 
 from clerk_auth import require_user
 
-client = AsyncIOMotorClient(os.environ["MONGO_URL"])
+client: AsyncIOMotorClient = AsyncIOMotorClient(os.environ["MONGO_URL"])
 db = client[os.environ["DB_NAME"]]
 
 # Highest first; keep `admin`.
@@ -84,10 +85,12 @@ def _clerk_profile(user_id: str) -> dict:
 async def current_member(user: dict = Depends(require_user)) -> dict:
     uid = user["user_id"]
     member = await db.users.find_one({"user_id": uid}, {"_id": 0})
+    if member and member.get("env") not in (ENV, None):
+        raise HTTPException(403, "Account unavailable")
     if member is None or not member.get("role"):
         prof = await run_in_threadpool(_clerk_profile, uid)
         role = "admin" if prof.pop("is_admin") else DEFAULT_ROLE
-        contact = {k: v for k, v in prof.items() if v}
+        contact = {**{k: v for k, v in prof.items() if v}, "profile_at": now_iso()}
         try:
             member = await db.users.find_one_and_update(
                 {"user_id": uid},
@@ -95,12 +98,44 @@ async def current_member(user: dict = Depends(require_user)) -> dict:
                 upsert=True, projection={"_id": 0}, return_document=ReturnDocument.AFTER)
         except DuplicateKeyError:
             member = await db.users.find_one({"user_id": uid}, {"_id": 0})
+    if not member or member.get("env") not in (None, ENV):
+        raise HTTPException(403, "Account unavailable")
     if member.get("disabled"):
         raise HTTPException(403, "Account disabled")
+    if member.get("profile_at", "") < (now() - timedelta(hours=1)).isoformat():
+        try:
+            profile = await run_in_threadpool(_clerk_profile, uid)
+            profile.pop("is_admin")
+            profile["profile_at"] = now_iso()
+            await db.users.update_one({"user_id": uid}, {"$set": profile})
+            member.update(profile)
+        except (requests.RequestException, DuplicateKeyError):
+            # Never use stale ownership data to approve a manual payment.
+            member["phone"] = None
     if member.get("env") != ENV:
         await db.users.update_one({"user_id": uid}, {"$set": {"env": ENV}})
-    await db.users.update_one({"user_id": uid}, {"$set": {"last_seen": now_iso()}})
+    if not member.get("last_seen") or (now() - datetime.fromisoformat(member["last_seen"])).total_seconds() > 300:
+        await db.users.update_one({"user_id": uid}, {"$set": {"last_seen": now_iso()}})
     return {**member, "env": ENV, "role": effective_role(member["role"])}
+
+
+@asynccontextmanager
+async def staff_change(actor):
+    """Serialize changes and revalidate the acting admin inside the lease."""
+    token = new_id()
+    key = f"staff:{ENV}"
+    try:
+        await db.leases.find_one_and_update({"_id": key, "expires": {"$lte": now()}},
+            {"$set": {"token": token, "expires": now() + timedelta(minutes=2)}}, upsert=True)
+    except DuplicateKeyError:
+        raise HTTPException(409, "Another staff change is in progress")
+    try:
+        if not await db.users.find_one({"user_id": actor["user_id"], "role": "admin",
+                                       "disabled": {"$ne": True}, **IN_ENV}):
+            raise HTTPException(403, "Staff access changed")
+        yield
+    finally:
+        await db.leases.delete_one({"_id": key, "token": token})
 
 
 def require_role(*roles: str):
@@ -116,9 +151,14 @@ async def optional_member(request: Request) -> dict | None:
     if not auth.lower().startswith("bearer ") and not request.cookies.get("__session"):
         return None
     try:
-        return await current_member(require_user(request))
+        return await current_member(await run_in_threadpool(require_user, request))
     except HTTPException:
         return None
+
+
+def active_filter():
+    stamp = now_iso()
+    return {"starts_at": {"$not": {"$gt": stamp}}, "expires_at": {"$gt": stamp}, "revoked": {"$ne": True}}
 
 
 async def active_sports(member: dict | None) -> set:
@@ -126,8 +166,8 @@ async def active_sports(member: dict | None) -> set:
         return set()
     if member["role"] in STAFF:
         return set(SPORTS)
-    subs = await db.subscriptions.find({"user_id": member["user_id"], "expires_at": {"$gt": now_iso()}, "revoked": {"$ne": True}},
-                                       {"_id": 0, "sports": 1}).to_list(50)
+    subs = await db.subscriptions.find({"user_id": member["user_id"], **active_filter()},
+                                       {"_id": 0, "sports": 1}).to_list(None)
     return {s for sub in subs for s in sub.get("sports", [])}
 
 
@@ -157,26 +197,28 @@ async def get_settings() -> dict:
 
 
 # ---------- rate limiting ----------
-_hits: dict = defaultdict(deque)
+
 
 
 def client_ip(request: Request) -> str:
-    fwd = request.headers.get("x-forwarded-for", "")
-    return fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "?")
+    return request.client.host if request.client else "?"
 
 
-def hit(key: str, limit: int, window: float) -> bool:
-    q, t = _hits[key], time.monotonic()
-    while q and t - q[0] > window:
-        q.popleft()
-    if len(q) >= limit:
+async def hit(key: str, limit: int, window: float) -> bool:
+    bucket = int(time.time() // window)
+    digest = hashlib.sha256(key.encode()).hexdigest()
+    try:
+        record = await db.rate_limits.find_one_and_update(
+            {"_id": f"{digest}:{bucket}"},
+            {"$inc": {"count": 1}, "$setOnInsert": {"expires": now() + timedelta(seconds=window * 2)}},
+            upsert=True, return_document=ReturnDocument.AFTER)
+    except DuplicateKeyError:
         return False
-    q.append(t)
-    return True
+    return bool(record and record["count"] <= limit)
 
 
 def rate_limit(bucket: str, limit: int, window: float = 60):
     async def dep(request: Request):
-        if not hit(f"{bucket}:{client_ip(request)}", limit, window):
+        if not await hit(f"{bucket}:{client_ip(request)}", limit, window):
             raise HTTPException(429, "Too many requests, please slow down")
     return dep

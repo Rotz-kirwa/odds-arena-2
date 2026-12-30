@@ -58,6 +58,7 @@ export default function Overview({ admin }) {
   return (
     <div data-testid="admin-overview">
       <PageHead eyebrow="Dashboard" title="Overview" sub="How Odds Arena is doing right now." />
+      {admin && o?.awaiting_access > 0 && <Link className="a-panel mb-4 block p-4 text-amber-300" to="/admin/payments?status=success">{o.awaiting_access} verified payments need an access check →</Link>}
       {error && <p className="text-red-300 text-sm" data-testid="overview-error">{error}</p>}
       {!o ? <Skeleton rows={5} /> : (
         <div className="space-y-4 sm:space-y-5">

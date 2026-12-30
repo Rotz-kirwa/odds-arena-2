@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { createContext, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ClerkProvider } from "@clerk/react";
 import { dark } from "@clerk/ui/themes";
@@ -9,32 +9,28 @@ const appearance = {
   variables: { colorPrimary: "#2edb4b", colorPrimaryForeground: "#04130a", colorBackground: "#0b110e", colorInput: "#111915", fontFamily: "Figtree, sans-serif", borderRadius: "0.6rem" },
 };
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
+export const AuthAvailable = createContext(false);
+const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || window.location.origin;
 
 export default function ClerkAuthProvider({ children }) {
   const navigate = useNavigate();
   const [config, setConfig] = useState(null);
-  const [unavailable, setUnavailable] = useState(false);
+
 
   useEffect(() => {
     let cancelled = false;
-    const load = async (attempt = 0) => {
-      try {
-        const cfg = await (await fetch(`${BACKEND_URL}/api/clerk/config`)).json();
-        if (cfg.enabled) return cancelled || setConfig(cfg);
-      } catch {}
-      if (cancelled) return;
-      if (attempt >= 20) return setUnavailable(true);
-      setTimeout(() => load(attempt + 1), 1500);
-    };
-    load();
-    return () => { cancelled = true; };
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    fetch(BACKEND_URL + "/api/clerk/config", { signal: controller.signal })
+      .then(r => r.json()).then(cfg => { if (!cancelled) setConfig(cfg); })
+      .catch(() => { if (!cancelled) setConfig({ enabled: false }); });
+    return () => { cancelled = true; clearTimeout(timer); controller.abort(); };
   }, []);
 
-  if (unavailable) return <p style={{ padding: 24 }}>Sign-in is unavailable right now. Refresh the page to try again.</p>;
-  if (!config) return null;
+  if (!config) return <div className="p-6 text-green" role="status">Loading Odds Arena…</div>;
+  if (!config.enabled) return children;
   return (
-    <ClerkProvider
+    <AuthAvailable.Provider value={true}><ClerkProvider
       publishableKey={config.publishable_key}
       proxyUrl={config.proxy_url || undefined}
       appearance={appearance}
@@ -47,6 +43,6 @@ export default function ClerkAuthProvider({ children }) {
       afterSignOutUrl="/"
     >
       {children}
-    </ClerkProvider>
+    </ClerkProvider></AuthAvailable.Provider>
   );
 }

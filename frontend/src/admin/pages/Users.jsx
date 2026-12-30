@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Search, Crown } from "lucide-react";
 import { useApi, fmtDateTime, fmtDate } from "../lib/api";
-import { Badge, Btn, Card, DataList, Empty, Field, Input, PageHead, Select, Sheet, Skeleton, useAction } from "../ui";
+import { Badge, Btn, Card, DataList, Empty, Field, Input, PageHead, Pager, Select, Sheet, Skeleton, useAction } from "../ui";
 
 const GrantForm = ({ u, packages, onDone }) => {
-  const [pid, setPid] = useState(packages[0]?.id || "");
+  const [selection, setPid] = useState("");
+  const pid = selection || packages[0]?.id || "";
   const [days, setDays] = useState("");
   const [reason, setReason] = useState("");
   const { busy, run } = useAction();
@@ -20,6 +21,8 @@ const GrantForm = ({ u, packages, onDone }) => {
 };
 
 const Detail = ({ u, packages, reload, close }) => {
+  const [skip, setSkip] = useState(0);
+  const history = useApi("/admin/users/" + u.user_id + "/subscriptions?skip=" + skip, { items: [] });
   const { busy, run } = useAction();
   return (
     <div className="space-y-6" data-testid="user-detail">
@@ -34,23 +37,32 @@ const Detail = ({ u, packages, reload, close }) => {
         ))}
         {!u.subscriptions.length && <p className="text-sm text-zinc-400">None</p>}
       </div>
+      <section><h3 className="font-bold">Subscription history</h3>
+        {history.data.items.map(s => <div className="py-3 text-sm border-b border-white/10" key={s.id}>
+          {s.package} · {s.revoked ? "Revoked" : Date.parse(s.starts_at) > Date.now() ? "Scheduled" : Date.parse(s.expires_at) < Date.now() ? "Expired" : "Active"}
+          <p className="text-zinc-400">{fmtDateTime(s.starts_at)} – {fmtDateTime(s.expires_at)} · {s.source}</p>
+          {!s.revoked && Date.parse(s.starts_at) > Date.now() && <Btn tone="red" onClick={async () => { if (await run("post", "/admin/subscriptions/" + s.id + "/revoke", {}, "Revoked")) history.reload(); }}>Revoke</Btn>}
+        </div>)}
+        <Pager skip={skip} total={history.data.total} size={10} onPage={setSkip}/>
+      </section>
       <div><div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-300 mb-3">Give premium</div><GrantForm u={u} packages={packages} onDone={() => { reload(); close(); }} /></div>
     </div>
   );
 };
 
 export default function UsersAdmin() {
+  const [skip, setSkip] = useState(0);
   const [q, setQ] = useState("");
   const [role, setRole] = useState("");
   const [open, setOpen] = useState(null);
-  const { data, loading, reload } = useApi(`/admin/users?q=${encodeURIComponent(q)}&role=${role}`, { items: [], roles: [], total: 0 });
+  const { data, loading, error, reload } = useApi(`/admin/users?q=${encodeURIComponent(q)}&role=${role}&skip=${skip}&limit=25`, { items: [], roles: [], total: 0 });
   const { data: pk } = useApi("/admin/packages", []);
   const { run } = useAction();
   const paid = (Array.isArray(pk) ? pk : []).filter((p) => p.price > 0);
   const items = Array.isArray(data?.items) ? data.items : [];
   const columns = [
     { key: "user", label: "User", hideMobile: true, render: (u) => <div><div className="font-semibold">{u.phone || u.email || u.user_id}</div><div className="text-xs text-zinc-400">{u.name || "—"}</div></div> },
-    { key: "role", label: "Role", render: (u) => <Select value={u.role} onChange={async (e) => { if (await run("patch", `/admin/users/${u.user_id}/role`, { role: e.target.value }, "Role updated")) reload(); }} options={data.roles || []} className="!py-1.5 !w-28" data-testid={`role-${u.user_id}`} /> },
+    { key: "role", label: "Role", render: (u) => <Select value={u.role} onChange={async (e) => { if (await run("patch", `/admin/users/${u.user_id}/role`, { role: e.target.value }, "Role updated")) reload(); }} options={data.roles || []} className="!py-1.5 !w-28" aria-label={"Role for " + (u.name || u.user_id)} data-testid={`role-${u.user_id}`} /> },
     { key: "premium", label: "Premium", render: (u) => (u.subscriptions.length ? <span className="text-sm">{u.subscriptions[0].package}<span className="block text-xs text-zinc-400">until {fmtDate(u.subscriptions[0].expires_at)}</span></span> : <span className="text-zinc-400">—</span>) },
     { key: "state", label: "State", render: (u) => <Badge>{u.disabled ? "disabled" : "active"}</Badge> },
     { key: "joined", label: "Joined", className: "whitespace-nowrap", render: (u) => fmtDate(u.created_at) },
@@ -64,13 +76,14 @@ export default function UsersAdmin() {
       <PageHead eyebrow="Members" title="Users" sub="Search members, change roles, and give or remove premium." />
       <Card title={`${data?.total ?? 0} users`}>
         <div className="grid grid-cols-1 sm:grid-cols-[1fr_200px] gap-2 mb-4">
-          <div className="relative"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" /><Input placeholder="Search phone, email or name" value={q} onChange={(e) => setQ(e.target.value)} className="!pl-9" data-testid="users-search" /></div>
-          <Select value={role} onChange={(e) => setRole(e.target.value)} options={[["", "All roles"], "admin", "editor", "member"]} data-testid="users-role-filter" />
+          <div className="relative"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" /><Input placeholder="Search phone, email or name" value={q} onChange={(e) => { setSkip(0); setQ(e.target.value); }} className="!pl-9" data-testid="users-search" /></div>
+          <Select value={role} onChange={(e) => { setSkip(0); setRole(e.target.value); }} options={[["", "All roles"], "admin", "editor", "member"]} data-testid="users-role-filter" />
         </div>
-        {loading && !items.length ? <Skeleton /> : items.length ? (
+        {error ? <Btn onClick={reload}>Retry users</Btn> : loading ? <Skeleton /> : items.length ? (
           <DataList rows={items} columns={columns} rowKey={(u) => u.user_id} testidPrefix="user-row" actions={actions}
             mobileTitle={(u) => <div><div className="font-semibold">{u.phone || u.email || u.user_id}</div><div className="text-xs text-zinc-400">{u.name || "—"}</div></div>} />
         ) : <Empty title="No users found" text="Members appear here after their first sign-in." testid="users-empty" />}
+        <Pager skip={skip} size={25} total={data.total} onPage={setSkip}/>
       </Card>
       <Sheet open={!!open} title="Manage member" onClose={() => setOpen(null)} testid="user-sheet">
         {open && <Detail u={open} packages={paid} reload={reload} close={() => setOpen(null)} />}

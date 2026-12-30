@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 from pymongo.errors import DuplicateKeyError
 
-from core import db, now_iso
+from core import db, now_iso, now
 
 AT_URL = "https://api.africastalking.com/version1/messaging/bulk"
 EAT = timezone(timedelta(hours=3))
@@ -34,7 +34,11 @@ async def send_sms(event_key: str, phone: str | None, message: str) -> str:
     try:
         await db.sms_log.insert_one({"event_key": event_key, "to": to[:7] + "****" + to[-2:], "status": "sending", "at": now_iso()})
     except DuplicateKeyError:
-        return "duplicate"
+        previous = await db.sms_log.find_one_and_update(
+            {"event_key": event_key, "status": {"$nin": ["sending", "sent"]}, "attempts": {"$ne": 3}},
+            {"$set": {"status": "sending"}, "$inc": {"attempts": 1}})
+        if not previous:
+            return "duplicate"
     payload = {"username": user, "phoneNumbers": [to], "message": message, "enqueue": 1}
     if os.environ.get("AT_SENDER_ID", "").strip():
         payload["senderId"] = os.environ["AT_SENDER_ID"].strip()
@@ -49,7 +53,7 @@ async def send_sms(event_key: str, phone: str | None, message: str) -> str:
         msg_id = rec.get("messageId")
     except (httpx.HTTPError, ValueError) as e:
         status = f"error:{type(e).__name__}"
-    await db.api_calls.insert_one({"provider": "africastalking", "endpoint": "messaging/bulk", "ok": status == "sent", "at": now_iso()})
+    await db.api_calls.insert_one({"provider": "africastalking", "endpoint": "messaging/bulk", "ok": status == "sent", "at": now()})
     await db.sms_log.update_one({"event_key": event_key}, {"$set": {"status": status, "message_id": msg_id}})
     if status != "sent":
         log.warning("sms %s: %s", event_key, status)
@@ -69,7 +73,7 @@ async def member_phone(user_id: str, fallback: str | None = None) -> str | None:
 async def receipt_sms(payment: dict, sub: dict):
     phone = await member_phone(payment["user_id"], payment.get("phone"))
     code = payment.get("mpesa_code") or payment["id"][:10].upper()
-    await send_sms(f"receipt:{payment['id']}", phone,
+    return await send_sms(f"receipt:{payment['id']}", phone,
                    f"Odds Arena: payment received. KSh {payment['amount']} for {sub['package']}, M-Pesa ref {code}. "
                    f"Premium active until {eat_time(sub['expires_at'])}. Thank you!")
 

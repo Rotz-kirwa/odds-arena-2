@@ -28,7 +28,7 @@ const Editor = ({ kind, item, onDone }) => {
 };
 
 const List = ({ kind, title, icon: Icon, onEdit, tick }) => {
-  const { data, reload } = useApi(`/admin/content/${kind}?t=${tick}`, []);
+  const { data, loading, error, reload } = useApi(`/admin/content/${kind}?t=${tick}`, []);
   const { run } = useAction();
   const list = Array.isArray(data) ? data : [];
   return (
@@ -41,7 +41,7 @@ const List = ({ kind, title, icon: Icon, onEdit, tick }) => {
             <Btn tone="red" size="sm" onClick={async () => { if (await run("post", `/admin/content/${kind}/${c.id}/archive`, {}, "Archived")) reload(); }} data-testid={`archive-${kind}-${c.id}`}>Archive</Btn></div>
         </div>
       ))}
-      {!list.length && <Empty title="Nothing here yet" testid={`${kind}-empty`} />}
+      {error ? <Btn onClick={reload}>Retry content</Btn> : loading ? <p role="status">Loading…</p> : !list.length && <Empty title="Nothing here yet" testid={`${kind}-empty`} />}
     </Card>
   );
 };

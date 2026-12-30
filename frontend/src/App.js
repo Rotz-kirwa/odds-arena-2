@@ -1,21 +1,22 @@
 import "@/App.css";
+import { lazy, Suspense, Component } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { MotionConfig } from "framer-motion";
 import { Toaster } from "./components/ui/sonner";
 import ClerkAuthProvider from "./components/auth/ClerkAuthProvider";
 import { MeProvider } from "./lib/me";
 import Layout from "./components/Layout";
-import HomePage from "./pages/Home";
-import PredictionsPage from "./pages/Predictions";
-import JackpotsPage from "./pages/Jackpots";
-import ResultsPage from "./pages/Results";
-import PricingPage from "./pages/Pricing";
-import AboutPage from "./pages/About";
-import BlogPage from "./pages/Blog";
-import AuthPage from "./pages/Auth";
-import MatchPage from "./pages/Match";
-import AccountPage from "./pages/Account";
-import AdminApp from "./admin/AdminApp";
+const HomePage = lazy(() => import("./pages/Home"));
+const PredictionsPage = lazy(() => import("./pages/Predictions"));
+const JackpotsPage = lazy(() => import("./pages/Jackpots"));
+const ResultsPage = lazy(() => import("./pages/Results"));
+const PricingPage = lazy(() => import("./pages/Pricing"));
+const AboutPage = lazy(() => import("./pages/About"));
+const BlogPage = lazy(() => import("./pages/Blog"));
+const AuthPage = lazy(() => import("./pages/Auth"));
+const MatchPage = lazy(() => import("./pages/Match"));
+const AccountPage = lazy(() => import("./pages/Account"));
+const AdminApp = lazy(() => import("./admin/AdminApp"));
 
 const PublicSite = () => (
   <ClerkAuthProvider>
@@ -34,6 +35,7 @@ const PublicSite = () => (
         </Route>
         <Route path="/sign-in/*" element={<AuthPage mode="login" />} />
         <Route path="/sign-up/*" element={<AuthPage mode="join" />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
         <Route path="/login" element={<Navigate to="/sign-in" replace />} />
         <Route path="/join" element={<Navigate to="/sign-up" replace />} />
       </Routes>
@@ -42,15 +44,23 @@ const PublicSite = () => (
   </ClerkAuthProvider>
 );
 
+class PageBoundary extends Component {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    return this.state.failed ? <main className="p-8" role="alert">This page could not be displayed. <button className="oa-chip" onClick={() => window.location.reload()}>Reload</button> <a href="/">Home</a></main> : this.props.children;
+  }
+}
+
 function App() {
   return (
     <MotionConfig reducedMotion="user">
-      <BrowserRouter>
+      <PageBoundary><Suspense fallback={<div className="p-8 text-green" role="status">Loading page…</div>}><BrowserRouter>
         <Routes>
           <Route path="/admin/*" element={<AdminApp />} />
           <Route path="*" element={<PublicSite />} />
         </Routes>
-      </BrowserRouter>
+      </BrowserRouter></Suspense></PageBoundary>
     </MotionConfig>
   );
 }

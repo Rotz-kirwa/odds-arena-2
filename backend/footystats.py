@@ -10,6 +10,7 @@ import httpx
 
 from core import db, get_settings, new_id, now, now_iso, seal
 from fixtures import satisfies
+from reporting import metrics
 
 log = logging.getLogger("footystats")
 BASE = "https://api.football-data-api.com"
@@ -25,7 +26,7 @@ async def fs_get(path: str, params: dict, cache_ttl: int = 0) -> dict:
         raise FootyError("FOOTYSTATS_API_KEY is not set")
     ck = f"{path}?{sorted(params.items())}"
     if cache_ttl:
-        hit = await db.api_cache.find_one({"key": ck, "expires": {"$gt": now_iso()}}, {"_id": 0})
+        hit = await db.api_cache.find_one({"key": ck, "expires": {"$gt": now()}}, {"_id": 0})
         if hit:
             return hit["payload"]
     last = "unknown error"
@@ -44,10 +45,10 @@ async def fs_get(path: str, params: dict, cache_ttl: int = 0) -> dict:
             ok, last = False, type(e).__name__
         await db.api_calls.insert_one({"provider": "footystats", "endpoint": path, "status": status, "ok": ok,
                                        "ms": round((time.monotonic() - t0) * 1000), "remaining": remaining,
-                                       "error": None if ok else last, "at": now_iso()})
+                                       "error": None if ok else last, "at": now()})
         if ok:
             if cache_ttl:
-                exp = (now() + timedelta(seconds=cache_ttl)).isoformat()
+                exp = now() + timedelta(seconds=cache_ttl)
                 await db.api_cache.update_one({"key": ck}, {"$set": {"payload": body, "expires": exp}}, upsert=True)
             return body
         if status in (400, 401, 403, 404):
@@ -87,15 +88,15 @@ def candidates(m: dict) -> list:
         p = _f(m.get(field))
         if p is not None and p <= 100:
             mk = "Both teams to score" if pick == "GG" else "Over/Under goals"
-            out.append({"pick": pick, "label": label, "market": mk, "probability": round(p, 1), "odds": _f(m.get(odds_f)),
+            out.append({"pick": pick, "label": label, "market": mk, "probability": p, "odds": _f(m.get(odds_f)),
                         "basis": f"FootyStats pre-match {field.replace('_', ' ')} (historical frequency for both teams)"})
     btts = _f(m.get("btts_potential"))
     if btts is not None and btts < 100:
         out.append({"pick": "NG", "label": "Both teams to score: No", "market": "Both teams to score",
-                    "probability": round(100 - btts, 1), "odds": _f(m.get("odds_btts_no")),
+                    "probability": 100 - btts, "odds": _f(m.get("odds_btts_no")),
                     "basis": "Complement of FootyStats BTTS potential"})
     o1, ox, o2 = _f(m.get("odds_ft_1")), _f(m.get("odds_ft_x") or m.get("odds_ft_X")), _f(m.get("odds_ft_2"))
-    if o1 and ox and o2:
+    if o1 and ox and o2 and min(o1, ox, o2) > 1:
         inv = [1 / o1, 1 / ox, 1 / o2]
         s = sum(inv)
         p1, px, p2 = (x / s * 100 for x in inv)
@@ -105,7 +106,7 @@ def candidates(m: dict) -> list:
                                        ("1X", "Home or draw", "Double chance", p1 + px, None),
                                        ("X2", "Away or draw", "Double chance", p2 + px, None),
                                        ("12", "Home or away (no draw)", "Double chance", p1 + p2, None)]:
-            out.append({"pick": pick, "label": label, "market": mk, "probability": round(p, 1), "odds": od, "basis": basis})
+            out.append({"pick": pick, "label": label, "market": mk, "probability": p, "odds": od, "basis": basis})
     return out
 
 
@@ -158,10 +159,14 @@ async def fetch_and_generate() -> dict:
                     skipped += 1
                     continue
                 best = max(cands, key=lambda c: (c["probability"], c["odds"] or 0))
+                for candidate in cands:
+                    candidate["probability"] = round(candidate["probability"], 1)
                 home = m.get("home_name") or f"Team {m.get('homeID')}"
                 away = m.get("away_name") or f"Team {m.get('awayID')}"
                 lg = leagues.get(int(m.get("competition_id") or 0), (None, None))
                 kick = datetime.fromtimestamp(int(m["date_unix"]), timezone.utc)
+                if kick <= now():
+                    continue
                 doc = {
                     "id": new_id(), "sport": "football", "source": "footystats", "external_id": str(m["id"]),
                     "league": lg[0] or "Football", "country": lg[1], "home": home, "away": away,
@@ -171,11 +176,15 @@ async def fetch_and_generate() -> dict:
                     "secret": seal({"pick": best["pick"], "label": best["label"], "odds": best["odds"],
                                     "basis": best["basis"], "analysis": analysis_text(m, best, home, away),
                                     "highlights": highlights(m),
-                                    "alternatives": sorted(cands, key=lambda c: -c["probability"])[1:4]}),
+                                    "alternatives": sorted((c for c in cands if c is not best), key=lambda c: -c["probability"])[:3]}),
                     "created_at": now_iso(), "updated_at": now_iso(), "created_by": "footystats",
                 }
                 res = await db.predictions.update_one({"source": "footystats", "external_id": doc["external_id"]},
                                                       {"$setOnInsert": doc}, upsert=True)
+                if not res.upserted_id:
+                    await db.predictions.update_one({"source": "footystats", "external_id": doc["external_id"],
+                        "result": "pending", "staff_edited": {"$ne": True}, "kickoff": {"$gt": now_iso()}},
+                        {"$set": {k: doc[k] for k in ("date", "kickoff", "league", "home", "away", "updated_at")}})
                 created += 1 if res.upserted_id else 0
             page += 1
         await assign_free_tier(day, st["free_daily_count"])
@@ -186,8 +195,8 @@ async def fetch_and_generate() -> dict:
 
 async def assign_free_tier(day: str, count: int):
     """Top N auto predictions of the day are free; staff edits (tier_locked) are respected."""
-    auto = await db.predictions.find({"sport": "football", "date": day, "source": "footystats", "tier_locked": {"$ne": True}},
-                                     {"_id": 0, "id": 1}).sort("probability", -1).to_list(500)
+    auto = await db.predictions.find({"sport": "football", "date": day, "source": "footystats", "status": "published", "tier_locked": {"$ne": True}},
+                                     {"_id": 0, "id": 1}).sort("probability", -1).to_list(None)
     ids = [p["id"] for p in auto]
     await db.predictions.update_many({"id": {"$in": ids[:count]}}, {"$set": {"tier": "free"}})
     await db.predictions.update_many({"id": {"$in": ids[count:]}}, {"$set": {"tier": "premium"}})
@@ -197,9 +206,10 @@ async def settle_footystats(limit: int = 40) -> dict:
     from core import unseal
     cutoff = (now() - timedelta(hours=2, minutes=15)).isoformat()
     pending = await db.predictions.find({"source": "footystats", "result": "pending", "kickoff": {"$lt": cutoff}},
-                                        {"_id": 0}).sort("kickoff", 1).to_list(limit)
+                                        {"_id": 0}).sort([("last_check", 1), ("kickoff", 1)]).to_list(limit)
     settled = 0
     for p in pending:
+        await db.predictions.update_one({"id": p["id"]}, {"$set": {"last_check": now_iso()}})
         try:
             body = await fs_get("/match", {"match_id": p["external_id"]})
         except FootyError:
@@ -209,10 +219,19 @@ async def settle_footystats(limit: int = 40) -> dict:
             d = d[0] if d else {}
         if d.get("status") != "complete":
             continue
-        h, a = int(d.get("homeGoalCount") or 0), int(d.get("awayGoalCount") or 0)
-        pick = unseal(p.get("secret")).get("pick")
-        result = "won" if pick and satisfies(pick, h, a) else "lost"
+        fields = unseal(p.get("secret"))
+        pick = fields.get("pick")
+        try:
+            scores = [d.get(k) for k in ("homeGoalCount", "awayGoalCount")]
+            if not pick or any(not str(x).isdigit() for x in scores):
+                raise ValueError
+            h, a = map(int, map(str, scores))
+            result = "won" if satisfies(pick, h, a) else "lost"
+        except (TypeError, ValueError):
+            await db.predictions.update_one({"id": p["id"], "result": "pending"},
+                                            {"$set": {"result": "review_required"}})
+            continue
         await db.predictions.update_one({"id": p["id"], "result": "pending"},
-                                        {"$set": {"result": result, "ft": f"{h} - {a}", "settled_at": now_iso()}})
+                                        {"$set": {"result": result, "metrics": metrics(fields, result), "ft": f"{h} - {a}", "settled_at": now_iso()}})
         settled += 1
     return {"checked": len(pending), "settled": settled}

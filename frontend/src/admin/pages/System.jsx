@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import { RefreshCw, Download, DatabaseBackup, Activity, KeyRound } from "lucide-react";
 import { useApi, fmtDateTime } from "../lib/api";
-import { Badge, Btn, Card, DataList, Empty, Field, Input, PageHead, Select, useAction } from "../ui";
+import { Badge, Btn, Card, DataList, Empty, Field, Input, PageHead, Pager, Select, useAction } from "../ui";
 
 const Settings = () => {
-  const { data } = useApi("/admin/settings", null);
+  const { data, error, reload } = useApi("/admin/settings", null);
   const [f, setF] = useState(null);
   const { busy, run } = useAction();
   useEffect(() => { if (data) setF(data); }, [data]);
-  if (!f) return null;
+  if (!f) return error ? <Btn onClick={reload}>Retry settings</Btn> : <p role="status">Loading settings…</p>;
   const save = () => run("patch", "/admin/settings", { min_probability: Number(f.min_probability), free_daily_count: Number(f.free_daily_count), fetch_days_ahead: Number(f.fetch_days_ahead), auto_publish: f.auto_publish, payhero_channel_id: f.payhero_channel_id ? Number(f.payhero_channel_id) : null }, "Settings saved");
   return (
     <Card title="Prediction & payment settings" testid="admin-settings" actions={<Btn size="sm" disabled={busy} onClick={save} data-testid="save-settings">Save settings</Btn>}>
@@ -27,8 +27,8 @@ const Health = ({ s, busy, job }) => {
   const m = s?.meta || {};
   return (
     <Card title="Integrations & API health" testid="admin-system" actions={<>
-      <Btn size="sm" disabled={busy} onClick={() => job("footystats-fetch", "FootyStats fetch finished")} data-testid="run-fetch"><Download size={14} />Fetch FootyStats now</Btn>
-      <Btn size="sm" tone="ghost" disabled={busy} onClick={() => job("settle-results", "Results checked")} data-testid="run-settle"><RefreshCw size={14} />Settle results now</Btn></>}>
+      <Btn size="sm" disabled={busy} onClick={() => job("footystats-fetch", "FootyStats fetch queued")} data-testid="run-fetch"><Download size={14} />Fetch FootyStats now</Btn>
+      <Btn size="sm" tone="ghost" disabled={busy} onClick={() => job("settle-results", "Settlement queued")} data-testid="run-settle"><RefreshCw size={14} />Settle results now</Btn></>}>
       {!s ? <p className="text-sm text-zinc-400">Loading…</p> : (
         <div className="grid md:grid-cols-3 gap-4 text-sm">
           <div className="a-panel p-4"><div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-400 mb-3"><KeyRound size={14} />Keys</div>
@@ -49,8 +49,9 @@ const Health = ({ s, busy, job }) => {
 };
 
 const Audit = () => {
+  const [skip, setSkip] = useState(0);
   const [q, setQ] = useState("");
-  const { data: logs } = useApi(`/admin/audit?q=${encodeURIComponent(q)}`, { items: [] });
+  const { data: logs } = useApi(`/admin/audit?limit=25&skip=${skip}&q=${encodeURIComponent(q)}`, { items: [] });
   const items = Array.isArray(logs?.items) ? logs.items : [];
   const columns = [
     { key: "at", label: "When", className: "whitespace-nowrap", render: (l) => fmtDateTime(l.at) },
@@ -61,14 +62,15 @@ const Audit = () => {
   ];
   return (
     <Card title="Activity log" sub="Every staff action and system change" testid="admin-audit">
-      <Input placeholder="Filter by action or person" value={q} onChange={(e) => setQ(e.target.value)} className="mb-4 max-w-sm" data-testid="audit-search" />
+      <Input placeholder="Filter by action or person" value={q} onChange={(e) => { setSkip(0); setQ(e.target.value); }} className="mb-4 max-w-sm" data-testid="audit-search" />
       {items.length ? <DataList rows={items} columns={columns} rowKey={(l) => l.id} testidPrefix="audit" mobileTitle={(l) => <span className="mono text-xs text-[var(--a-green)]">{l.action}</span>} /> : <Empty title="No activity yet" testid="audit-empty" />}
+      <Pager skip={skip} total={logs.total} size={25} onPage={setSkip}/>
     </Card>
   );
 };
 
 export default function SystemAdmin() {
-  const { data: s, reload } = useApi("/admin/system", null);
+  const { data: s, reload, error } = useApi("/admin/system", null);
   const { data: backups, reload: rb } = useApi("/admin/backups", []);
   const { busy, run } = useAction();
   const job = async (j, msg) => { await run("post", `/admin/jobs/${j}`, {}, msg); reload(); };
@@ -77,8 +79,14 @@ export default function SystemAdmin() {
     <div className="space-y-4 sm:space-y-5" data-testid="admin-system-page">
       <PageHead eyebrow="Engine room" title="System" sub="Settings, integrations, backups and the activity log." />
       <Settings />
+      {error && <Btn onClick={reload}>Retry integrations</Btn>}
       <Health s={s} busy={busy} job={job} />
-      <Card title="Backups" sub="A backup runs every night at 03:00, the last 7 are kept" testid="admin-backups" actions={<Btn size="sm" disabled={busy} onClick={async () => { await run("post", "/admin/backups", {}, "Backup created"); rb(); }} data-testid="run-backup"><DatabaseBackup size={14} />Back up now</Btn>}>
+      <Card title="Job history" actions={<Btn tone="ghost" size="sm" onClick={reload}>Refresh</Btn>}>
+        {(s?.jobs || []).map(j => <div className="flex flex-wrap justify-between gap-2 border-b border-white/10 py-3 text-sm" key={j.run_id}>
+          <span>{j.job} · {fmtDateTime(j.at)}</span><span>{j.attempts ?? 0} attempts · {j.error} <Badge>{j.state || "legacy"}</Badge></span>
+        </div>)}
+      </Card>
+      <Card title="Backups" sub="A backup runs every night at 03:10, the last 7 are kept" testid="admin-backups" actions={<Btn size="sm" disabled={busy} onClick={async () => { await run("post", "/admin/backups", {}, "Backup created"); rb(); }} data-testid="run-backup"><DatabaseBackup size={14} />Back up now</Btn>}>
         {list.map((b) => <div key={b.file} className="flex justify-between text-sm py-2 border-b border-white/5 last:border-0" data-testid={`backup-${b.file}`}><span className="mono text-xs">{b.file}</span><span className="text-zinc-400 text-xs">{Math.round(b.size / 1024)} KB</span></div>)}
         {!list.length && <p className="text-sm text-zinc-400">No backups yet.</p>}
       </Card>

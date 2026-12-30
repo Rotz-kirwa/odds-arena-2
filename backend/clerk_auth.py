@@ -8,9 +8,9 @@ from functools import lru_cache
 import jwt
 import requests
 from fastapi import APIRouter, HTTPException, Request, Response
-from requests.adapters import HTTPAdapter
+from urllib.parse import urlparse
 from starlette.concurrency import run_in_threadpool
-from urllib3.util.retry import Retry
+
 
 CLERK_FRONTEND_API = "https://frontend-api.clerk.dev"
 CLERK_BACKEND_API = "https://api.clerk.com/v1"
@@ -24,11 +24,17 @@ _HOP_HEADERS = {
 }
 
 clerk_router = APIRouter(prefix="/api")
-_http = requests.Session()
-# Clerk's edge closes idle keep-alive connections; retry idempotent calls on a dropped one.
-_retry = Retry(total=2, connect=2, read=2, status=0, backoff_factor=0.1,
-               allowed_methods=frozenset({"GET", "HEAD", "OPTIONS"}))
-_http.mount("https://", HTTPAdapter(pool_maxsize=40, max_retries=_retry))  # matches the threadpool size
+def public_origin():
+    value = os.getenv("PUBLIC_ORIGIN", "").rstrip("/")
+    url = urlparse(value)
+    if url.scheme != "https" or not url.hostname or url.username or url.path or url.query or url.fragment:
+        raise HTTPException(503, "Public origin is not configured")
+    return value
+
+
+def allowed_origins():
+    return {s.strip().rstrip("/") for s in (os.getenv("CORS_ORIGINS", "") + "," +
+            os.getenv("PUBLIC_ORIGIN", "")).split(",") if s.strip() not in ("", "*")}
 
 
 def _publishable_key() -> str:
@@ -45,9 +51,6 @@ def _is_production() -> bool:
 
 
 def _client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for", "")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
     return request.client.host if request.client else ""
 
 
@@ -67,15 +70,14 @@ async def clerk_proxy(path: str, request: Request):
     """Relay Clerk's Frontend API through this app's own domain."""
     if not _is_production():
         raise HTTPException(status_code=404)
-    host = request.headers.get("x-forwarded-host") or request.headers.get("host", "")
-    headers = {k: v for k, v in request.headers.items() if k.lower() not in _HOP_HEADERS}
-    headers["Clerk-Proxy-Url"] = f"https://{host.split(',')[0].strip()}{PROXY_PATH}"
+    headers = {k: v for k, v in request.headers.items() if k.lower() not in _HOP_HEADERS | {"clerk-proxy-url", "clerk-secret-key", "x-forwarded-for", "x-forwarded-host"}}
+    headers["Clerk-Proxy-Url"] = f"{public_origin()}{PROXY_PATH}"
     headers["Clerk-Secret-Key"] = _secret_key()
     headers["X-Forwarded-For"] = _client_ip(request)
     headers["Accept-Encoding"] = "gzip"  # requests cannot decode brotli
 
     body = await request.body()
-    req_kwargs = dict(
+    req_kwargs: dict = dict(
         params=list(request.query_params.multi_items()),
         headers=headers,
         data=body,
@@ -83,15 +85,9 @@ async def clerk_proxy(path: str, request: Request):
         timeout=30,
     )
     try:
-        upstream = await run_in_threadpool(_http.request, request.method, f"{CLERK_FRONTEND_API}/{path}", **req_kwargs)
-    except requests.exceptions.ConnectionError:
-        # Retry once on a fresh socket when Clerk's edge drops an idle keep-alive connection on POST/PATCH.
-        try:
-            upstream = await run_in_threadpool(requests.request, request.method, f"{CLERK_FRONTEND_API}/{path}", **req_kwargs)
-        except requests.RequestException:
-            return Response(status_code=502)
+        # requests.request creates an isolated session for each incoming request.
+        upstream = await run_in_threadpool(requests.request, request.method, f"{CLERK_FRONTEND_API}/{path}", **req_kwargs)
     except requests.RequestException:
-        # Clerk's frontend retries a 502; an unhandled error would be a bare 500.
         return Response(status_code=502)
     response = Response(content=upstream.content, status_code=upstream.status_code)
     raw = upstream.raw.headers
@@ -119,7 +115,12 @@ def verify_session_token(token: str) -> dict:
     Never hardcode `iss`: preview uses Clerk's dev host, while production uses `https://<domain>/api/__clerk`."""
     try:
         key = _jwks_client(_secret_key()).get_signing_key_from_jwt(token).key
-        return jwt.decode(token, key=key, algorithms=["RS256"], leeway=5)
+        claims = jwt.decode(token, key=key, algorithms=["RS256"], leeway=5,
+                            issuer=os.getenv("CLERK_ISSUER") or None,
+                            options={"require": ["sub", "exp", "iat", "nbf", "sid", "iss"]})
+        if (claims.get("azp") and claims["azp"] not in allowed_origins()) or claims.get("sts") == "pending":
+            raise HTTPException(401, "Invalid session")
+        return claims
     except jwt.PyJWTError:
         raise HTTPException(status_code=401, detail="Invalid or expired session")
 
@@ -133,5 +134,7 @@ def require_user(request: Request) -> dict:
     token = auth[7:] if auth.lower().startswith("bearer ") else request.cookies.get("__session", "")
     if not token:
         raise HTTPException(status_code=401, detail="Not signed in")
+    if not auth and request.method not in ("GET", "HEAD") and request.headers.get("origin") not in allowed_origins():
+        raise HTTPException(403, "Untrusted origin")
     claims = verify_session_token(token)
     return {"user_id": claims["sub"], "session_id": claims.get("sid"), "claims": claims}

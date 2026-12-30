@@ -42,7 +42,7 @@ const BottomNav = () => {
 };
 
 export const TrustBar = ({ items }) => {
-  const def = [[ShieldCheck, "90% Accuracy", "Proven track record"], [Zap, "Instant Delivery", "Predictions delivered daily"], [Lock, "Secure Payment", "100% safe & secure"], [Headphones, "24/7 Support", "We're here to help"], [CircleDollarSign, "Money Back", "7-day guarantee"]];
+  const def = [[ShieldCheck, "Track record", "Published results"], [Zap, "Match details", "Kick-off and league"], [Lock, "M-Pesa", "Verified payments"], [Headphones, "Account", "Payment history"], [CircleDollarSign, "Fixed duration", "No automatic renewal"]];
   return (
     <Reveal className="panel flex md:grid md:grid-cols-3 lg:grid-cols-5 gap-3 md:gap-y-6 p-3 md:px-6 md:py-6 overflow-x-auto no-scrollbar snap-x snap-mandatory" data-testid="trust-bar">
       {(items || def).map(([Icon, t, s], i) => (
@@ -61,11 +61,11 @@ export const CtaBanner = () => (
     <div className="relative flex items-center gap-5">
       <span className="hidden sm:flex w-16 h-16 rounded-full bg-[var(--green)]/10 ring-1 ring-[var(--green)]/30 items-center justify-center shrink-0"><Users className="text-green" size={28} /></span>
       <div>
-        <div className="font-display text-lg sm:text-2xl font-bold">Join thousands of smart bettors winning big with Odds Arena!</div>
-        <div className="text-zinc-400 text-sm sm:text-base mt-1">Don't just bet. Bet smart. Bet with Odds Arena.</div>
+        <div className="font-display text-lg sm:text-2xl font-bold">Follow the matches that matter to you.</div>
+        <div className="text-zinc-400 text-sm sm:text-base mt-1">Compare picks, check results and manage your access.</div>
       </div>
     </div>
-    <Link to="/sign-up" data-testid="cta-banner-join-btn" className="relative btn-green rounded-lg px-8 py-3.5 text-base sm:text-lg inline-flex items-center justify-center gap-3 shrink-0">Join Now & Start Winning <ArrowRight size={20} /></Link>
+    <Link to="/sign-up" data-testid="cta-banner-join-btn" className="relative btn-green rounded-lg px-8 py-3.5 text-base sm:text-lg inline-flex items-center justify-center gap-3 shrink-0">Create account <ArrowRight size={20} /></Link>
   </Reveal>
 );
 
@@ -74,7 +74,7 @@ const Footer = () => (
     <div className="max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-10 py-10 md:py-14 grid grid-cols-3 md:grid-cols-5 gap-x-4 gap-y-8 md:gap-10">
       <div className="col-span-3 md:col-span-2">
         <Logo />
-        <p className="text-zinc-400 text-sm mt-5 max-w-sm leading-relaxed">AI-powered predictions for football, basketball and jackpots. Play responsibly — predictions are not guarantees. 18+ only.</p>
+        <p className="text-zinc-400 text-sm mt-5 max-w-sm leading-relaxed">Match predictions for football, basketball and jackpots. Play responsibly — predictions are not guarantees. 18+ only.</p>
       </div>
       {[["Predictions", [["Football", "/predictions?sport=football"], ["Basketball", "/predictions?sport=basketball"], ["Jackpots", "/jackpots"]]], ["Company", [["About Us", "/about"], ["Blog", "/blog"], ["Pricing", "/pricing"]]], ["Account", [["Login", "/sign-in"], ["Join Now", "/sign-up"], ["My account", "/account"]]]].map(([h, ls]) => (
         <div key={h}>

@@ -1,3 +1,4 @@
+import { useMe } from "../lib/me";
 import { SignIn, SignUp } from "@clerk/react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
@@ -6,6 +7,8 @@ import { IMG } from "../data/mock";
 import { Logo } from "../components/Logo";
 
 export default function AuthPage({ mode }) {
+  const { unavailable } = useMe();
+  if (unavailable) return <main className="max-w-md mx-auto p-8"><h1 className="text-xl font-bold">Sign-in is unavailable</h1><button className="oa-chip mt-5" onClick={() => window.location.reload()}>Retry</button> <Link to="/predictions" className="text-green">Browse predictions</Link></main>;
   const join = mode === "join";
   return (
     <div className="min-h-screen bg-[#050807] text-white grid lg:grid-cols-2" data-testid={`${mode}-page`}>
@@ -15,7 +18,7 @@ export default function AuthPage({ mode }) {
         <div className="absolute top-8 left-10"><Logo /></div>
         <div className="absolute bottom-14 left-10 right-10">
           <h2 className="font-display font-black uppercase text-5xl xl:text-6xl leading-[0.95] tracking-tight">{join ? "Join the" : "Welcome back,"}<span className="block text-green">{join ? "winning side." : "champion."}</span></h2>
-          <div className="flex gap-6 mt-6 text-sm text-zinc-200">{["Verified probabilities", "M-Pesa payments", "Cancel anytime"].map((t) => <span key={t} className="flex items-center gap-2"><Check size={16} className="text-green" />{t}</span>)}</div>
+          <div className="flex gap-6 mt-6 text-sm text-zinc-200">{["Published results", "M-Pesa payments", "Fixed-duration plans"].map((t) => <span key={t} className="flex items-center gap-2"><Check size={16} className="text-green" />{t}</span>)}</div>
         </div>
       </div>
       <div className="flex flex-col px-4 sm:px-10 py-6">

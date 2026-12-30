@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { createPortal } from "react-dom";
+import * as Dialog from "@radix-ui/react-dialog";
 import { NavLink, Link, useLocation } from "react-router-dom";
 import { Search, ChevronDown, Bell, Menu, X } from "lucide-react";
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import { Logo } from "./Logo";
-import { Show, UserButton } from "@clerk/react";
+import { UserButton } from "@clerk/react";
 import { useMe } from "../lib/me";
 import { Crown, Shield } from "lucide-react";
 
@@ -33,10 +33,10 @@ const PredictionsMenu = ({ active }) => (
       Predictions <ChevronDown size={15} className="transition-transform group-hover:rotate-180" />
     </NavLink>
     {active && <motion.span layoutId="nav-underline" className="absolute left-0 right-0 bottom-3 h-[2px] bg-[var(--green)]" />}
-    <div className="absolute left-0 top-full pt-1 opacity-0 pointer-events-none translate-y-2 group-hover:opacity-100 group-hover:pointer-events-auto group-hover:translate-y-0 transition-[opacity,transform] duration-300">
+    <div className="absolute left-0 top-full pt-1 opacity-0 pointer-events-none translate-y-2 group-focus-within:opacity-100 group-focus-within:pointer-events-auto group-hover:opacity-100 group-hover:pointer-events-auto group-hover:translate-y-0 transition-[opacity,transform] duration-300">
       <div className="panel p-2 w-56 shadow-2xl">
         {[["Football", "football"], ["Basketball", "basketball"], ["Jackpots", "jackpots"]].map(([l, s]) => (
-          <Link key={s} to={`/predictions?sport=${s}`} data-testid={`nav-dropdown-${s}`} className="block px-3 py-2.5 rounded-lg text-sm text-zinc-200 hover:bg-white/5 hover:text-green transition-colors">{l} Predictions</Link>
+          <Link key={s} to={s === "jackpots" ? "/jackpots" : `/predictions?sport=${s}`} data-testid={`nav-dropdown-${s}`} className="block px-3 py-2.5 rounded-lg text-sm text-zinc-200 hover:bg-white/5 hover:text-green transition-colors">{l} Predictions</Link>
         ))}
       </div>
     </div>
@@ -46,7 +46,7 @@ const PredictionsMenu = ({ active }) => (
 export const Navbar = () => {
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
-  const { me } = useMe();
+  const { me, signedIn } = useMe();
   const isActive = (to) => (to === "/" ? pathname === "/" : pathname.startsWith(to));
 
   return (
@@ -63,22 +63,21 @@ export const Navbar = () => {
             ))}
         </nav>
         <div className="flex items-center gap-0.5 sm:gap-4">
-          <button data-testid="nav-search-btn" className="hidden md:block p-2 text-zinc-200 hover:text-green transition-colors" aria-label="Search"><Search size={22} /></button>
-          <Show when="signed-in">
+          <Link data-testid="nav-search-btn" to="/predictions?search=1" onClick={() => document.getElementById("fixture-search")?.focus()} className="p-2 hover:text-green" aria-label="Search matches"><Search size={21} /></Link>
+          {signedIn ? <>
             {me?.staff && <Link to="/admin" data-testid="nav-admin-link" className="hidden sm:flex items-center gap-1.5 text-sm text-green px-2"><Shield size={16} />Admin</Link>}
             <span className="hidden sm:block"><PremiumChip me={me} /></span><BellBtn count={me?.unread || 0} />
             <span className="hidden md:block" data-testid="nav-user-button"><UserButton /></span>
-          </Show>
-          <Show when="signed-out">
+          </> : <>
             <Link to="/sign-in" data-testid="nav-login-btn" className="hidden md:inline-flex btn-ghost rounded-lg px-6 py-2.5 text-[15px]">Login</Link>
             <Link to="/sign-up" data-testid="nav-join-btn" className="hidden sm:inline-flex btn-green rounded-lg px-7 py-2.5 text-[15px]">Join Now</Link>
-          </Show>
+          </>}
           <button data-testid="nav-mobile-menu-btn" onClick={() => setOpen(true)} className="xl:hidden p-1.5 text-white" aria-label="Open menu"><Menu size={26} /></button>
         </div>
       </div>
-      {createPortal(<AnimatePresence>
-        {open && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] bg-[#050807] overflow-y-auto xl:hidden text-white" data-testid="mobile-menu">
+      <Dialog.Root open={open} onOpenChange={setOpen}><Dialog.Portal>
+          <Dialog.Content aria-describedby={undefined} className="fixed inset-0 z-[60] bg-[#050807] overflow-y-auto text-white" data-testid="mobile-menu">
+            <Dialog.Title className="sr-only">Navigation</Dialog.Title>
             <div className="flex items-center justify-between px-4 sm:px-6 h-[76px]">
               <Logo compact />
               <button data-testid="mobile-menu-close-btn" onClick={() => setOpen(false)} className="p-2" aria-label="Close menu"><X size={28} /></button>
@@ -93,7 +92,7 @@ export const Navbar = () => {
                 {me ? (
                   <>
                     <Link to="/account" onClick={() => setOpen(false)} data-testid="mobile-account-btn" className="flex-1 text-center btn-ghost rounded-lg py-3">My account</Link>
-                    {me.staff && <Link to="/admin" onClick={() => setOpen(false)} data-testid="mobile-admin-btn" className="flex-1 text-center btn-green rounded-lg py-3">Admin</Link>}
+                    <UserButton />{me.staff && <Link to="/admin" onClick={() => setOpen(false)} data-testid="mobile-admin-btn" className="flex-1 text-center btn-green rounded-lg py-3">Admin</Link>}
                   </>
                 ) : (
                   <>
@@ -103,9 +102,8 @@ export const Navbar = () => {
                 )}
               </div>
             </nav>
-          </motion.div>
-        )}
-      </AnimatePresence>, document.body)}
+          </Dialog.Content>
+      </Dialog.Portal></Dialog.Root>
     </header>
   );
 };

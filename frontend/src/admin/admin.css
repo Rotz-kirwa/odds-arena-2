@@ -61,3 +61,12 @@
 .a-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
 .a-scroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 6px; }
 @media (prefers-reduced-motion: reduce) { .a-pulse { animation: none; } .a-panel-hover:hover { transform: none; } }
+.oa-admin .a-panel, .oa-admin main, .oa-admin .a-input { min-width: 0; }
+.oa-admin .a-panel { overflow-wrap: anywhere; }
+.oa-admin :focus-visible { outline: 2px solid var(--a-green-hi); outline-offset: 3px; }
+.oa-admin .a-input { color-scheme: dark; }
+@media (max-width: 767px) {
+  .oa-admin .a-input { font-size: 16px; min-height: 44px; }
+  .oa-admin .a-btn { min-height: 42px; }
+  .oa-admin .a-nav-link { min-height: 44px; }
+}

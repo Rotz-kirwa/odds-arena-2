@@ -16,10 +16,24 @@ crons:
     # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
     enabled: true
   - name: maintenance
-    description: "Expiry reminders and nightly database backup"
+    description: "Expiry reminders"
     cron: "0 3 * * *"
     timezone: "Africa/Nairobi"
     endpoint: "{{BASE_URL}}/api/cron/maintenance"
     method: POST
     # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    enabled: true
+  - name: backup
+    description: "Verified encrypted backup"
+    cron: "10 3 * * *"
+    timezone: "Africa/Nairobi"
+    endpoint: "{{BASE_URL}}/api/cron/backup"
+    method: POST
+    enabled: true
+  - name: reconcile
+    description: "Reconcile incomplete payments and deliver receipts"
+    cron: "*/5 * * * *"
+    timezone: "Africa/Nairobi"
+    endpoint: "{{BASE_URL}}/api/cron/reconcile"
+    method: POST
     enabled: true

@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { ClerkProvider, useAuth, useClerk } from "@clerk/react";
 import { dark } from "@clerk/ui/themes";
+import { QueryIdentity } from "./client";
 import { API_ROOT, api, setAdminToken } from "./api";
 
 const appearance = {
@@ -13,7 +14,7 @@ const Ctx = createContext({ me: null, loaded: false, signedIn: false });
 export const useStaff = () => useContext(Ctx);
 
 const Session = ({ children }) => {
-  const { isLoaded, isSignedIn, getToken } = useAuth();
+  const { isLoaded, isSignedIn, getToken, userId } = useAuth();
   const { signOut } = useClerk();
   const [state, setState] = useState({ me: null, loaded: false });
   useEffect(() => {
@@ -21,10 +22,11 @@ const Session = ({ children }) => {
     setAdminToken(isSignedIn ? getToken : null);
     if (!isSignedIn) { setState({ me: null, loaded: true }); return undefined; }
     let alive = true;
-    api.get("/me").then((r) => alive && setState({ me: r.data, loaded: true })).catch(() => alive && setState({ me: null, loaded: true }));
+    api.get("/me").then((r) => alive && setState({ me: r.data, loaded: true, userId })).catch(() => alive && setState({ me: null, loaded: true, userId, error: true }));
     return () => { alive = false; };
-  }, [isLoaded, isSignedIn, getToken]);
-  return <Ctx.Provider value={{ ...state, loaded: isLoaded && state.loaded, signedIn: !!isSignedIn, signOut: () => signOut({ redirectUrl: "/admin" }) }}>{children}</Ctx.Provider>;
+  }, [isLoaded, isSignedIn, getToken, userId]);
+  if (state.error && state.userId === userId && isSignedIn) return <button className="oa-chip m-6" onClick={() => window.location.reload()}>Retry staff verification</button>;
+  return <QueryIdentity.Provider value={userId}><Ctx.Provider value={{ ...state, loaded: isLoaded && state.loaded && (!isSignedIn || state.userId === userId), signedIn: !!isSignedIn, signOut: () => signOut({ redirectUrl: "/admin" }) }}>{children}</Ctx.Provider></QueryIdentity.Provider>;
 };
 
 export const AdminAuthProvider = ({ children }) => {

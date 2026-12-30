@@ -1,0 +1,37 @@
+name: Checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Python checks
+        working-directory: backend
+        run: |
+          python -m pip install -r requirements-dev.txt
+          python -m pip check
+          python -m pytest -q
+          ruff check --isolated --select E4,E7,E9,F .
+          mypy --ignore-missing-imports --check-untyped-defs --allow-untyped-globals *.py
+      - name: React checks
+        working-directory: frontend
+        run: |
+          corepack enable
+          yarn install --frozen-lockfile --ignore-scripts
+          yarn lint
+          yarn test --watchAll=false --runInBand
+          GENERATE_SOURCEMAP=false yarn build
+          node tests/admin-browser.cjs
+      - name: Browser checks
+        run: |
+          python -m playwright install --with-deps chromium
+          python tests/browser.py

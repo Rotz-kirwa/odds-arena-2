@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import * as Dialog from "@radix-ui/react-dialog";
 import { toast } from "sonner";
 import { Inbox, X } from "lucide-react";
 import { api, errMsg } from "./lib/api";
@@ -101,21 +101,18 @@ export const DataList = ({ rows, columns, rowKey, testidPrefix, mobileTitle, act
 );
 
 export const Sheet = ({ open, title, onClose, children, testid }) => (
-  <AnimatePresence>
-    {open && (
-      <motion.div className="fixed inset-0 z-[60] flex justify-end" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-        <button aria-label="Close" className="absolute inset-0 bg-black/75 backdrop-blur-sm" onClick={onClose} data-testid={`${testid}-overlay`} />
-        <motion.aside initial={{ x: "100%" }} animate={{ x: 0 }} exit={{ x: "100%" }} transition={{ type: "spring", damping: 30, stiffness: 300 }}
-          className="relative w-full sm:max-w-xl h-full bg-[#0a0f0c] border-l border-white/15 flex flex-col shadow-2xl" data-testid={testid}>
-          <div className="flex items-center justify-between px-5 sm:px-6 h-16 border-b border-white/10 shrink-0">
-            <h3 className="font-display text-lg font-bold">{title}</h3>
-            <button onClick={onClose} className="w-9 h-9 grid place-items-center rounded-lg hover:bg-white/5" data-testid={`${testid}-close`} aria-label="Close"><X size={18} /></button>
-          </div>
-          <div className="flex-1 overflow-y-auto a-scroll px-5 sm:px-6 py-5">{children}</div>
-        </motion.aside>
-      </motion.div>
-    )}
-  </AnimatePresence>
+  <Dialog.Root open={open} onOpenChange={v => !v && onClose()}>
+    <Dialog.Portal>
+      <Dialog.Overlay className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm" data-testid={testid + "-overlay"} />
+      <Dialog.Content className="oa-admin fixed inset-y-0 right-0 z-[61] w-full sm:max-w-xl flex flex-col border-l border-white/15 shadow-2xl" data-testid={testid} aria-describedby={undefined}>
+        <header className="flex items-center justify-between p-5 border-b border-white/10">
+          <Dialog.Title className="text-lg font-bold">{title}</Dialog.Title>
+          <Dialog.Close className="p-2" aria-label="Close" data-testid={testid + "-close"}><X size={18} /></Dialog.Close>
+        </header>
+        <div className="flex-1 overflow-y-auto a-scroll px-5 py-5 pb-12">{children}</div>
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>
 );
 
 export const Pager = ({ skip, total, size, onPage }) => (total > size ? (
@@ -128,6 +125,9 @@ export const Pager = ({ skip, total, size, onPage }) => (total > size ? (
 export const useAction = () => {
   const [busy, setBusy] = useState(false);
   const run = async (method, url, body, ok) => {
+    if (busy) return null;
+    if ((/\/(role|status|revoke|archive|grant)$/.test(url) || body?.status === "archived" || body?.result === "pending") &&
+        !window.confirm("Confirm " + (body?.role ? "role change to " + body.role : body?.result === "pending" ? "reopening this result" : body?.status === "archived" ? "archiving this record" : url.split("/").pop()) + "?")) return null;
     setBusy(true);
     try { const r = await api[method](url, body); if (ok) toast.success(ok); return r.data ?? true; }
     catch (e) { toast.error(errMsg(e)); return null; }

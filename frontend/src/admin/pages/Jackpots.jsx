@@ -16,7 +16,7 @@ const FixtureRow = ({ r, i, setRow, remove, canRemove }) => (
     <Input required placeholder="Pick (1/X/2)" value={r.pick} onChange={(e) => setRow("pick", e.target.value)} data-testid={`je-pick-${i}`} />
     <Input placeholder="Odds" type="number" step="0.01" value={r.odds} onChange={(e) => setRow("odds", e.target.value)} />
     <Input placeholder="Final score" value={r.ft} onChange={(e) => setRow("ft", e.target.value)} />
-    <Select value={r.outcome} onChange={(e) => setRow("outcome", e.target.value)} options={["pending", "won", "lost", "void"]} data-testid={`je-outcome-${i}`} />
+    <Select aria-label={"Game " + (i+1) + " outcome"} value={r.outcome} onChange={(e) => setRow("outcome", e.target.value)} options={["pending", "won", "lost", "void"]} data-testid={`je-outcome-${i}`} />
   </div>
 );
 
@@ -69,13 +69,13 @@ const JackpotCard = ({ j, onEdit }) => {
 };
 
 export default function JackpotsAdmin() {
-  const { data, loading, reload } = useApi("/admin/jackpots", []);
+  const { data, loading, error, reload } = useApi("/admin/jackpots", []);
   const [edit, setEdit] = useState(null);
   const list = Array.isArray(data) ? data : [];
   return (
     <div data-testid="admin-jackpots">
       <PageHead eyebrow="Tickets" title="Jackpots" sub="Build jackpot tickets, publish them, then fill in results after the round." actions={<Btn onClick={() => setEdit({})} data-testid="new-jackpot-btn"><Plus size={16} />New jackpot</Btn>} />
-      {loading && !list.length ? <Skeleton rows={3} /> : list.length ? (
+      {error ? <Btn onClick={reload}>Retry tickets</Btn> : loading && !list.length ? <Skeleton rows={3} /> : list.length ? (
         <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">{list.map((j) => <JackpotCard key={j.id} j={j} onEdit={() => setEdit(j)} />)}</div>
       ) : <Card><Empty title="No jackpot tickets yet" text="Create the first ticket with its games and picks." action={<Btn onClick={() => setEdit({})}>New jackpot</Btn>} testid="jackpots-empty" /></Card>}
       <Sheet open={!!edit} title={edit?.id ? "Edit jackpot" : "New jackpot"} onClose={() => setEdit(null)} testid="jackpot-sheet">
