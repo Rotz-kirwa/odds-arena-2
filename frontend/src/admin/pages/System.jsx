@@ -86,7 +86,7 @@ export default function SystemAdmin() {
           <span>{j.job} · {fmtDateTime(j.at)}</span><span>{j.attempts ?? 0} attempts · {j.error} <Badge>{j.state || "legacy"}</Badge></span>
         </div>)}
       </Card>
-      <Card title="Backups" sub="A backup runs every night at 03:10, the last 7 are kept" testid="admin-backups" actions={<Btn size="sm" disabled={busy} onClick={async () => { await run("post", "/admin/backups", {}, "Backup created"); rb(); }} data-testid="run-backup"><DatabaseBackup size={14} />Back up now</Btn>}>
+      <Card title="Backups" sub="Latest encrypted snapshots reported by the backup worker" testid="admin-backups" actions={<Btn size="sm" disabled={busy} onClick={async () => { await run("post", "/admin/backups", {}, "Backup requested"); rb(); }} data-testid="run-backup"><DatabaseBackup size={14} />Back up now</Btn>}>
         {list.map((b) => <div key={b.file} className="flex justify-between text-sm py-2 border-b border-white/5 last:border-0" data-testid={`backup-${b.file}`}><span className="mono text-xs">{b.file}</span><span className="text-zinc-400 text-xs">{Math.round(b.size / 1024)} KB</span></div>)}
         {!list.length && <p className="text-sm text-zinc-400">No backups yet.</p>}
       </Card>

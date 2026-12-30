@@ -1,30 +1,25 @@
-"""Opt-in migration. Native expiry fields allow MongoDB TTL deletion."""
-import argparse
-import asyncio
-from datetime import datetime, timezone
+"""Prune only expired operational rows, with an explicit opt-in."""
+from database import RETENTION
 
 
-async def migrate_retention(db, apply=False):
-    for name, field in (("api_calls", "at"), ("api_cache", "expires"), ("webhook_events", "at")):
-        valid = invalid = 0
-        async for row in db[name].find({field: {"$type": "string"}}, {field: 1}):
-            try:
-                parsed = datetime.fromisoformat(row[field])
-                if not parsed.tzinfo:
-                    raise ValueError
-            except ValueError:
-                invalid += 1
-                continue
-            valid += 1
+async def prune(db, apply=False):
+    counts = {}
+    async with db.transaction() as conn:
+        for name in RETENTION:
+            table = db[name].name
+            predicate = "purge_at <= now()"
             if apply:
-                await db[name].update_one({"_id": row["_id"], field: row[field]},
-                                          {"$set": {field: parsed.astimezone(timezone.utc)}})
-        print(name, "eligible", valid, "invalid (unchanged)", invalid)
+                result = await conn.execute(f"DELETE FROM {table} WHERE {predicate}")
+                counts[name] = int(result.split()[-1])
+            else:
+                counts[name] = await conn.fetchval(f"SELECT count(*) FROM {table} WHERE {predicate}")
+    return counts
 
 
 if __name__ == "__main__":
+    import argparse
+    import asyncio
     from core import db
     parser = argparse.ArgumentParser()
-    parser.add_argument("--apply-expiry", action="store_true",
-                        help="Convert dates and enable TTL, including deletion of expired records")
-    asyncio.run(migrate_retention(db, parser.parse_args().apply_expiry))
+    parser.add_argument("--apply-expiry", action="store_true")
+    print(asyncio.run(prune(db, parser.parse_args().apply_expiry)))

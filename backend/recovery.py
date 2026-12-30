@@ -1,16 +1,15 @@
-"""Authenticated, streamed BSON snapshots. Restore only to a fresh staging database."""
+"""Authenticated, streamed JSON snapshots. Restore only to a fresh staging database."""
 import asyncio
 import gzip
 import os
 import uuid
 from pathlib import Path
 
-from bson import BSON
+import json
+from database import Database, UNIQUE, encode as serialize
 from cryptography.fernet import Fernet
 
-COLLECTIONS = ("users", "packages", "payments", "subscriptions", "predictions", "jackpots",
-               "announcements", "posts", "settings", "audit_logs", "notifications", "sms_log",
-               "meta", "webhook_events", "analyses")
+COLLECTIONS = tuple(c for c in UNIQUE if c not in {"leases", "rate_limits", "api_cache"})
 
 
 def directory():
@@ -24,7 +23,7 @@ def cipher():
 
 
 def encode(key, snapshot, index, collection, doc):
-    record = BSON.encode(dict(snapshot=snapshot, index=index, collection=collection, doc=doc))
+    record = serialize(dict(snapshot=snapshot, index=index, collection=collection, doc=doc)).encode()
     return key.encrypt(gzip.compress(record)) + b"\n"
 
 
@@ -33,7 +32,14 @@ def records(path):
     snapshot = None
     with Path(path).open("rb") as stream:
         for index, line in enumerate(stream):
-            record = BSON(gzip.decompress(key.decrypt(line.strip()))).decode()
+            payload = gzip.decompress(key.decrypt(line.strip()))
+            if payload.startswith(b'{"'):
+                record = json.loads(payload)
+            else:
+                from bson import BSON
+                from bson.codec_options import CodecOptions
+                from import_mongo import normalize
+                record = normalize(BSON(payload).decode(codec_options=CodecOptions(tz_aware=True)))
             snapshot = snapshot or record["snapshot"]
             if record["snapshot"] != snapshot or record["index"] != index:
                 raise ValueError("Invalid record order")
@@ -53,6 +59,8 @@ def verify(path):
 
 async def backup():
     from core import db, now, now_iso
+    if os.getenv("VERCEL"):
+        raise RuntimeError("Run backups on a worker with durable storage")
     key = cipher()
     root = directory()
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -62,10 +70,11 @@ async def backup():
     index = 0
     try:
         with os.fdopen(os.open(temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as stream:
-            for collection in COLLECTIONS:
-                async for doc in db[collection].find({}):
-                    stream.write(await asyncio.to_thread(encode, key, token, index, collection, doc))
-                    index += 1
+            async with db.transaction(isolation="repeatable_read", readonly=True):
+                for collection in COLLECTIONS:
+                    async for doc in db[collection].find({}):
+                        stream.write(await asyncio.to_thread(encode, key, token, index, collection, doc))
+                        index += 1
             stream.write(encode(key, token, index, "end", {}))
             stream.flush()
             await asyncio.to_thread(os.fsync, stream.fileno())
@@ -77,31 +86,32 @@ async def backup():
     for old in sorted(root.glob("backup-*.oa"))[:-7]:
         old.unlink(missing_ok=True)
     await db.meta.update_one({"key": "last_backup"}, {"$set": {"file": path.name, "at": now_iso(), "records": index}}, upsert=True)
+    snapshots = [{"file": p.name, "size": p.stat().st_size}
+                 for p in sorted(root.glob("backup-*.oa"), reverse=True)[:7]]
+    await db.meta.update_one({"key": "backup_list"}, {"$set": {"entries": snapshots}}, upsert=True)
     return path.name
 
 
-def restore(path, client):
+async def restore(path, url):
     count = verify(path)
-    name = "arena_restore_" + uuid.uuid4().hex
-    if name in client.list_database_names():
-        raise ValueError("Restore target already exists")
-    for collection, doc in records(path):
-        client[name][collection].insert_one(doc)
-    if sum(client[name][c].count_documents({}) for c in COLLECTIONS) != count:
-        raise RuntimeError("Incomplete restore")
-    return name
+    target = Database(url, "arena_restore_" + uuid.uuid4().hex)
+    async with target.transaction():
+        await target.initialize(fresh=True)
+        for collection, doc in records(path):
+            await target[collection].insert_one(doc)
+        actual = sum([await target[c].count_documents({}) for c in COLLECTIONS])
+        if actual != count:
+            raise RuntimeError("Incomplete restore")
+    return target
 
 
 if __name__ == "__main__":
     import argparse
-    from pymongo import MongoClient
     parser = argparse.ArgumentParser()
     parser.add_argument("file")
-    parser.add_argument("--restore-to-new-database", action="store_true")
+    parser.add_argument("--restore-to-new-schema", action="store_true")
     args = parser.parse_args()
-    client: MongoClient
-    if args.restore_to_new_database:
-        with MongoClient(os.environ["RESTORE_MONGO_URL"]) as client:
-            print(restore(args.file, client))
+    if args.restore_to_new_schema:
+        print(asyncio.run(restore(args.file, os.environ["RESTORE_DATABASE_URL"])).schema)
     else:
         print(verify(args.file), "verified records")

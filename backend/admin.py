@@ -1,5 +1,4 @@
 import os
-import re
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -66,18 +65,14 @@ async def overview(member: dict = Depends(STAFF_DEP)):
     rev_by_day: dict = {}
     by_pkg: dict = {}
     if member["role"] == "admin":
-        async for p in db.payments.aggregate([
-            {"$match": {"status": "success", "created_at": {"$gte": since}}},
-            {"$group": {"_id": {"day": {"$substr": ["$created_at", 0, 10]}, "pkg": "$package"},
-                        "value": {"$sum": "$amount"}}}
-        ]):
-            d, pkg = p["_id"]["day"], p["_id"]["pkg"]
+        for p in await db.payments.report({"status": "success", "created_at": {"$gte": since}},
+                "left(body->>'created_at',10) AS day, body->>'package' AS pkg, sum((body->>'amount')::numeric) AS value",
+                "GROUP BY 1, 2"):
+            d, pkg = p["day"], p["pkg"]
             rev_by_day[d] = rev_by_day.get(d, 0) + p["value"]
             by_pkg[pkg] = by_pkg.get(pkg, 0) + p["value"]
-    signups = {row["_id"]: row["n"] async for row in db.users.aggregate([
-        {"$match": {**IN_ENV, "created_at": {"$gte": since}}},
-        {"$group": {"_id": {"$substr": ["$created_at", 0, 10]}, "n": {"$sum": 1}}}
-    ])}
+    signups = dict(await db.users.report({**IN_ENV, "created_at": {"$gte": since}},
+                                         "left(body->>'created_at',10), count(*)", "GROUP BY 1"))
     days = [(now() - timedelta(days=i)).date().isoformat() for i in range(29, -1, -1)]
     acc = {}
     for sp in ("football", "basketball"):
@@ -146,7 +141,7 @@ async def list_predictions(sport: str | None = None, status: str | None = None, 
                            member: dict = Depends(STAFF_DEP)):
     f: dict = {k: v for k, v in {"sport": sport, "status": status, "result": result, "source": source, "date": date}.items() if v}
     if q:
-        f["$or"] = [{"home": {"$regex": re.escape(q), "$options": "i"}}, {"away": {"$regex": re.escape(q), "$options": "i"}}, {"league": {"$regex": re.escape(q), "$options": "i"}}]
+        f["$or"] = [{"home": {"$contains": q}}, {"away": {"$contains": q}}, {"league": {"$contains": q}}]
     data = await page("predictions", f, ("kickoff", -1), skip, limit)
     for p in data["items"]:
         fields = unseal(p.pop("secret", None))
@@ -291,7 +286,7 @@ async def list_users(q: str | None = None, role: str | None = None, skip: int = 
     if role:
         f["role"] = role
     if q:
-        f["$or"] = [{"email": {"$regex": re.escape(q), "$options": "i"}}, {"phone": {"$regex": re.escape(q)}}, {"name": {"$regex": re.escape(q), "$options": "i"}}]
+        f["$or"] = [{"email": {"$contains": q}}, {"phone": {"$contains": q}}, {"name": {"$contains": q}}]
     data = await page("users", f, ("created_at", -1), skip, limit)
     ids = [u["user_id"] for u in data["items"]]
     subs = await db.subscriptions.find({"user_id": {"$in": ids}, **active_filter()}, {"_id": 0}).to_list(None)
@@ -382,7 +377,7 @@ async def list_payments(status: str | None = None, method: str | None = None, q:
                         start: str | None = None, end: str | None = None, limit: int = Query(50, ge=1, le=200), admin: dict = Depends(ADMIN)):
     f: dict = {k: v for k, v in {"status": status, "method": method}.items() if v}
     if q:
-        f["$or"] = [{"phone": {"$regex": re.escape(q)}}, {"mpesa_code": q.upper()}, {"reference": q}, {"user_id": q}]
+        f["$or"] = [{"phone": {"$contains": q}}, {"mpesa_code": q.upper()}, {"reference": q}, {"user_id": q}]
     if start or end:
         try:
             bounds = {}
@@ -577,12 +572,17 @@ async def run_job(job: str, request: Request, admin: dict = Depends(ADMIN)):
 
 @router.get("/backups")
 async def list_backups(admin: dict = Depends(ADMIN)):
+    if os.getenv("VERCEL"):
+        inventory = await db.meta.find_one({"key": "backup_list"})
+        return (inventory or {}).get("entries", [])
     from recovery import directory
     return [{"file": p.name, "size": p.stat().st_size} for p in sorted(directory().glob("backup-*.oa"), reverse=True)]
 
 
 @router.post("/backups")
 async def make_backup(request: Request, admin: dict = Depends(ADMIN)):
+    if os.getenv("VERCEL"):
+        return await run_job("backup", request, admin)
     name = await request.app.state.backup()
     await audit(admin, "backup.create", name)
     return {"file": name}
@@ -590,5 +590,5 @@ async def make_backup(request: Request, admin: dict = Depends(ADMIN)):
 
 @router.get("/audit")
 async def audit_logs(q: str | None = None, skip: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=200), admin: dict = Depends(ADMIN)):
-    f: dict = {"$or": [{"action": {"$regex": re.escape(q), "$options": "i"}}, {"actor": {"$regex": re.escape(q), "$options": "i"}}, {"target": q}]} if q else {}
+    f: dict = {"$or": [{"action": {"$contains": q}}, {"actor": {"$contains": q}}, {"target": q}]} if q else {}
     return await page("audit_logs", f, ("at", -1), skip, limit)

@@ -14,13 +14,12 @@ load_dotenv(ROOT_DIR / ".env")
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request  # noqa: E402
 from fastapi.responses import JSONResponse  # noqa: E402
-from pymongo import ASCENDING, DESCENDING, IndexModel  # noqa: E402
 from starlette.middleware.cors import CORSMiddleware  # noqa: E402
 
 from reporting import backfill, statistics, visible  # noqa: E402
 from jobs import enqueue, worker  # noqa: E402
 from clerk_auth import clerk_router, allowed_origins  # noqa: E402
-from core import (active_filter, STAFF, active_sports, client, client_ip, current_member, db, hit, new_id,  # noqa: E402
+from core import (active_filter, STAFF, active_sports, client_ip, current_member, db, hit, new_id,  # noqa: E402
                   now, now_iso, optional_member, rate_limit, unseal)
 from footystats import fetch_and_generate, settle_footystats  # noqa: E402
 from recovery import backup  # noqa: E402
@@ -31,44 +30,6 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(level
 log = logging.getLogger("server")
 logging.getLogger("httpx").setLevel(logging.WARNING)
 TZ = ZoneInfo("Africa/Nairobi")
-
-INDEXES = {
-    "users": [IndexModel([("user_id", ASCENDING)], name="user_id", unique=True),
-              IndexModel([("email", ASCENDING)], name="email", unique=True, partialFilterExpression={"email": {"$type": "string"}})],
-    "predictions": [IndexModel([("status", 1), ("date", 1), ("kickoff", 1)], name="day_schedule"),
-                    IndexModel([("status", 1), ("result", 1), ("date", 1)], name="stats"),
-                    IndexModel([("id", ASCENDING)], name="id", unique=True),
-                    IndexModel([("source", ASCENDING), ("external_id", ASCENDING)], name="ext", unique=True,
-                               partialFilterExpression={"external_id": {"$type": "string"}}),
-                    IndexModel([("sport", ASCENDING), ("date", ASCENDING), ("status", ASCENDING)], name="sport_date"),
-                    IndexModel([("result", ASCENDING), ("kickoff", ASCENDING)], name="result_kick")],
-    "jackpots": [IndexModel([("id", ASCENDING)], name="id", unique=True)],
-    "packages": [IndexModel([("id", ASCENDING)], name="id", unique=True)],
-    "payments": [IndexModel([("open_checkout", 1)], name="open_checkout", unique=True,
-                           partialFilterExpression={"open_checkout": {"$type": "string"}}),
-                 IndexModel([("status", 1), ("activated", 1), ("fulfillment", 1)], name="fulfillment"),
-                 IndexModel([("user_id", 1), ("checkout_id", 1)], name="checkout", unique=True,
-                           partialFilterExpression={"checkout_id": {"$type": "string"}}),
-                 IndexModel([("id", ASCENDING)], name="id", unique=True),
-                 IndexModel([("mpesa_code", ASCENDING)], name="code", unique=True, partialFilterExpression={"mpesa_code": {"$type": "string"}}),
-                 IndexModel([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user_time"),
-                 IndexModel([("status", ASCENDING), ("created_at", ASCENDING)], name="status_time")],
-    "subscriptions": [IndexModel([("user_id", 1), ("package_id", 1), ("expires_at", -1)], name="last_expiry"),
-                      IndexModel([("user_id", 1), ("package_id", 1), ("sequence", 1)], name="renewal_slot",
-                                 unique=True, partialFilterExpression={"sequence": {"$type": "number"}}),
-                      IndexModel([("user_id", ASCENDING), ("expires_at", ASCENDING)], name="user_exp"),
-                      IndexModel([("payment_id", ASCENDING)], name="payment", unique=True, partialFilterExpression={"payment_id": {"$type": "string"}})],
-    "notifications": [IndexModel([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user_time")],
-    "audit_logs": [IndexModel([("at", DESCENDING)], name="at")],
-    "api_calls": [IndexModel([("provider", 1), ("ok", 1), ("at", -1)], name="health"), IndexModel([("at", ASCENDING)], name="ttl", expireAfterSeconds=30 * 86400)],
-    "leases": [IndexModel([("expires", 1)], expireAfterSeconds=0)],
-    "rate_limits": [IndexModel([("expires", 1)], expireAfterSeconds=0)],
-    "webhook_events": [IndexModel([("at", 1)], expireAfterSeconds=90 * 86400)],
-    "api_cache": [IndexModel([("expires", 1)], expireAfterSeconds=0), IndexModel([("key", ASCENDING)], name="key", unique=True)],
-    "analyses": [IndexModel([("match_id", ASCENDING)], name="match_id", unique=True)],
-    "cron_runs": [IndexModel([("state", 1), ("due", 1)]), IndexModel([("expires", 1)], expireAfterSeconds=0), IndexModel([("run_id", ASCENDING)], name="run_id", unique=True)],
-    "sms_log": [IndexModel([("event_key", ASCENDING)], name="event_key", unique=True)],
-}
 
 SPORTS = ["football", "basketball", "jackpots"]
 DEFAULT_PACKAGES = [
@@ -82,14 +43,13 @@ DEFAULT_PACKAGES = [
 
 
 async def migrate():
-    for col, models in INDEXES.items():
-        for m in models:
-            try:
-                opts = dict(m.document)
-                await db[col].create_index(list(opts.pop("key").items()), **opts)
-            except Exception:
-                log.error("Index setup failed for %s.%s", col, m.document["name"])
-                raise
+    async with db.transaction() as conn:
+        await db.initialize()
+        await db.lock(conn, "startup")
+        await seed()
+
+
+async def seed():
     if not await db.meta.find_one({"key": "migration_v2"}):
         # v2: legacy demo `matches` collection is no longer read; old Daraja records are archived, not deleted.
         await db.payments.update_many({"user_id": {"$exists": False}}, {"$set": {"archived": True, "status": "legacy"}})
@@ -107,15 +67,19 @@ async def migrate():
 
 @asynccontextmanager
 async def lifespan(app):
-    await migrate()
-    task = asyncio.create_task(worker(JOBS))
+    await db.start()
+    task = None
     try:
+        await migrate()
+        if not os.getenv("VERCEL") and os.getenv("RUN_WORKER", "1") == "1":
+            task = asyncio.create_task(worker(JOBS))
         yield
     finally:
-        task.cancel()
-        with suppress(asyncio.CancelledError):
-            await task
-        client.close()
+        if task:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+        await db.close()
 
 
 app = FastAPI(title="Odds Arena API", lifespan=lifespan)
@@ -138,6 +102,7 @@ def today() -> str:
     return datetime.now(TZ).date().isoformat()
 
 
+@api.get("", include_in_schema=False)
 @api.get("/")
 async def root():
     return {"message": "Odds Arena API"}
@@ -304,6 +269,9 @@ async def job_settle():
 
 
 async def job_maintenance():
+    if os.getenv("ENABLE_RETENTION") == "1":
+        from retention import prune
+        await prune(db, apply=True)
     soon = (now() + timedelta(hours=24)).isoformat()
     for s in await db.subscriptions.find({"revoked": {"$ne": True}, "expires_at": {"$gt": now_iso(), "$lt": soon}, "reminded": {"$ne": True}}, {"_id": 0}).to_list(500):
         if await db.subscriptions.find_one({"user_id": s["user_id"], "package_id": s["package_id"],
@@ -323,7 +291,8 @@ JOBS = {"backup": backup, "reconcile": reconcile_queued, "footystats-fetch": job
 async def cron(job: str, request: Request):
     # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
     auth = request.headers.get("authorization", "")
-    if not auth.startswith("Bearer ") or not hmac.compare_digest(auth[7:], os.environ["WEBHOOK_CRON_SECRET"]):
+    secret = os.getenv("WEBHOOK_CRON_SECRET")
+    if not secret or not auth.startswith("Bearer ") or not hmac.compare_digest(auth[7:].encode(), secret.encode()):
         raise HTTPException(401, "Unauthorized")
     if job not in JOBS:
         raise HTTPException(404, "Unknown job")
@@ -342,7 +311,8 @@ async def cron(job: str, request: Request):
 
 @api.get("/ready")
 async def ready():
-    await db.command("ping")
+    async with db.connection() as conn:
+        await conn.fetchval(f"SELECT 1 FROM {db.packages.name} LIMIT 1")
     return {"ready": True}
 
 

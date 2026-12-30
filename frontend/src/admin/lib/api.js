@@ -1,6 +1,7 @@
+import { adminOrigin } from "./origin";
 import { createClient } from "./client";
 export { errMsg } from "./client";
-export const API_ROOT = process.env.REACT_APP_ADMIN_API_URL || process.env.REACT_APP_BACKEND_URL || window.location.origin;
+export const API_ROOT = adminOrigin;
 export const { api, useApi, setToken: setAdminToken } = createClient(API_ROOT, "admin");
 
 const pad = (n) => String(n).padStart(2, "0");

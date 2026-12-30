@@ -5,7 +5,7 @@ import re
 from datetime import datetime, timedelta, timezone
 
 import httpx
-from pymongo.errors import DuplicateKeyError
+from database import DuplicateKeyError
 
 from core import db, now_iso, now
 
@@ -79,7 +79,8 @@ async def receipt_sms(payment: dict, sub: dict):
 
 
 async def reminder_sms(sub: dict):
+    from clerk_auth import public_origin
     phone = await member_phone(sub["user_id"])
     await send_sms(f"expiry:{sub['id']}", phone,
                    f"Odds Arena: your {sub['package']} plan ends {eat_time(sub['expires_at'])}. "
-                   "Renew on oddsarena.brave/pricing to keep your premium tips.")
+                   f"Renew at {public_origin()}/pricing to keep your premium tips.")

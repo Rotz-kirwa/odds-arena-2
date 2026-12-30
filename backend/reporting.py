@@ -28,15 +28,15 @@ async def statistics(today):
     end = date.fromisoformat(today)
     since = (end - timedelta(days=29)).isoformat()
     query = {**visible(), "result": {"$in": ["won", "lost"]}, "date": {"$gte": since, "$lte": today}}
-    groups = await db.predictions.aggregate([
-        {"$match": query},
-        {"$group": {"_id": "$date", "count": {"$sum": 1},
-                    "wins": {"$sum": {"$cond": [{"$eq": ["$result", "won"]}, 1, 0]}},
-                    "strong": {"$sum": {"$cond": [{"$gte": [{"$ifNull": ["$probability", 0]}, 70]},
-                                                    {"$cond": [{"$eq": ["$result", "won"]}, 1, -1]}, 0]}},
-                    "priced": {"$sum": "$metrics.priced"}, "odds": {"$sum": "$metrics.decimal_odds"},
-                    "profit": {"$sum": "$metrics.profit"}}}, {"$sort": {"_id": 1}}
-    ]).to_list(None)
+    groups = await db.predictions.report(query, """
+        body->>'date' AS _id, count(*) AS count,
+        count(*) FILTER (WHERE body->>'result' = 'won') AS wins,
+        sum(CASE WHEN (body->>'probability')::numeric >= 70
+                 THEN CASE WHEN body->>'result' = 'won' THEN 1 ELSE -1 END ELSE 0 END) AS strong,
+        coalesce(sum((body#>>'{metrics,priced}')::int), 0) AS priced,
+        coalesce(sum((body#>>'{metrics,decimal_odds}')::float8), 0) AS odds,
+        coalesce(sum((body#>>'{metrics,profit}')::float8), 0) AS profit
+    """, "GROUP BY 1 ORDER BY 1")
 
     def total(field):
         return sum(row[field] for row in groups)
@@ -58,8 +58,6 @@ async def statistics(today):
 
 
 async def payment_total(q):
-    result = await db.payments.aggregate([
-        {"$match": {"$and": [q, {"status": "success"}]}},
-        {"$group": {"_id": None, "value": {"$sum": "$amount"}}}
-    ]).to_list(1)
-    return result[0]["value"] if result else 0
+    result = await db.payments.report({"$and": [q, {"status": "success"}]},
+                                      "coalesce(sum((body->>'amount')::numeric), 0)")
+    return result[0][0]

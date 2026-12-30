@@ -1,7 +1,7 @@
 import base64
 import hmac
 from decimal import Decimal, InvalidOperation
-from pymongo.errors import DuplicateKeyError
+from database import DuplicateKeyError
 from fulfillment import activate, snapshot, deliver_receipts
 from clerk_auth import public_origin
 import os
@@ -301,11 +301,13 @@ async def reconcile_queued():
     """Background check for payments whose callback never arrived."""
     cutoff = (now() - timedelta(seconds=30)).isoformat()
     # Legacy success flags alone cannot prove a subscription was inserted.
-    legacy = await db.payments.aggregate([
-        {"$match": {"status": "success", "activated": True, "fulfillment": {"$exists": False}}},
-        {"$lookup": {"from": "subscriptions", "localField": "id", "foreignField": "payment_id", "as": "subs"}},
-        {"$match": {"subs": {"$size": 0}}}, {"$limit": 100}, {"$project": {"id": 1}}
-    ]).to_list(100)
+    async with db.connection() as conn:
+        legacy = await conn.fetch(f"""
+            SELECT p.body->>'id' AS id FROM {db.payments.name} p
+            WHERE p.body @> '{{"status":"success","activated":true}}' AND NOT p.body ? 'fulfillment'
+            AND NOT EXISTS (SELECT 1 FROM {db.subscriptions.name} s
+                            WHERE s.body->'payment_id' = p.body->'id') LIMIT 100
+        """)
     for orphan in legacy:
         await db.payments.update_one({"id": orphan["id"]}, {"$set": {"fulfillment": "review"}})
     pending = {"$or": [{"status": "success", "activated": {"$ne": True}},

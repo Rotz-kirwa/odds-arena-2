@@ -9,15 +9,12 @@ from datetime import datetime, timedelta, timezone
 import requests
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import Depends, HTTPException, Request
-from motor.motor_asyncio import AsyncIOMotorClient
-from pymongo import ReturnDocument
-from pymongo.errors import DuplicateKeyError
+from database import Database, DuplicateKeyError
 from starlette.concurrency import run_in_threadpool
 
 from clerk_auth import require_user
 
-client: AsyncIOMotorClient = AsyncIOMotorClient(os.environ["MONGO_URL"])
-db = client[os.environ["DB_NAME"]]
+db = Database(os.environ["DATABASE_URL"], os.getenv("DATABASE_SCHEMA", "oddsarena"))
 
 # Highest first; keep `admin`.
 ROLES = ["admin", "editor", "member"]
@@ -95,7 +92,7 @@ async def current_member(user: dict = Depends(require_user)) -> dict:
             member = await db.users.find_one_and_update(
                 {"user_id": uid},
                 {"$setOnInsert": {"user_id": uid, "created_at": now_iso()}, "$set": {"role": role, **contact}},
-                upsert=True, projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+                upsert=True, projection={"_id": 0}, return_document=True)
         except DuplicateKeyError:
             member = await db.users.find_one({"user_id": uid}, {"_id": 0})
     if not member or member.get("env") not in (None, ENV):
@@ -207,14 +204,8 @@ def client_ip(request: Request) -> str:
 async def hit(key: str, limit: int, window: float) -> bool:
     bucket = int(time.time() // window)
     digest = hashlib.sha256(key.encode()).hexdigest()
-    try:
-        record = await db.rate_limits.find_one_and_update(
-            {"_id": f"{digest}:{bucket}"},
-            {"$inc": {"count": 1}, "$setOnInsert": {"expires": now() + timedelta(seconds=window * 2)}},
-            upsert=True, return_document=ReturnDocument.AFTER)
-    except DuplicateKeyError:
-        return False
-    return bool(record and record["count"] <= limit)
+    count = await db.increment_limit(f"{digest}:{bucket}", now() + timedelta(seconds=window * 2))
+    return count <= limit
 
 
 def rate_limit(bucket: str, limit: int, window: float = 60):

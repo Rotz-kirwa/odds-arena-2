@@ -1,0 +1,3 @@
+-r requirements.txt
+# Supplied by the existing Emergent package registry in deployed environments.
+emergentintegrations==0.2.2

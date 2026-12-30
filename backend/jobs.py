@@ -3,8 +3,7 @@ import asyncio
 import logging
 from datetime import timedelta
 
-from pymongo import ReturnDocument
-from pymongo.errors import DuplicateKeyError
+from database import DuplicateKeyError
 
 from core import db, new_id, now, now_iso
 
@@ -26,7 +25,7 @@ async def run_once(handlers):
         {"state": {"$in": ["queued", "running"]}, "due": {"$lte": now()}},
         {"$set": {"state": "running", "lease": token, "due": now() + timedelta(minutes=20),
                   "started": now_iso()}, "$inc": {"attempts": 1}},
-        sort=[("due", 1)], return_document=ReturnDocument.AFTER)
+        sort=[("due", 1)], return_document=True)
     if not row:
         return False
     try:

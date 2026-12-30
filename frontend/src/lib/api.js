@@ -1,8 +1,9 @@
+import { apiOrigin } from "../admin/lib/origin";
 import { createClient } from "../admin/lib/client";
 export { errMsg } from "../admin/lib/client";
 
 export const { api, useApi, setToken: setTokenGetter } = createClient(
-  process.env.REACT_APP_BACKEND_URL || window.location.origin, "public"
+  apiOrigin, "public"
 );
 
 const pad = (n) => String(n).padStart(2, "0");

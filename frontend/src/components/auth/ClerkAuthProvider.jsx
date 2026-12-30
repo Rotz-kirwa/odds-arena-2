@@ -1,5 +1,6 @@
 import { createContext, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { apiOrigin } from "../../admin/lib/origin";
 import { ClerkProvider } from "@clerk/react";
 import { dark } from "@clerk/ui/themes";
 
@@ -10,7 +11,6 @@ const appearance = {
 };
 
 export const AuthAvailable = createContext(false);
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || window.location.origin;
 
 export default function ClerkAuthProvider({ children }) {
   const navigate = useNavigate();
@@ -21,7 +21,7 @@ export default function ClerkAuthProvider({ children }) {
     let cancelled = false;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 4000);
-    fetch(BACKEND_URL + "/api/clerk/config", { signal: controller.signal })
+    fetch(apiOrigin + "/api/clerk/config", { signal: controller.signal })
       .then(r => r.json()).then(cfg => { if (!cancelled) setConfig(cfg); })
       .catch(() => { if (!cancelled) setConfig({ enabled: false }); });
     return () => { cancelled = true; clearTimeout(timer); controller.abort(); };
@@ -32,7 +32,7 @@ export default function ClerkAuthProvider({ children }) {
   return (
     <AuthAvailable.Provider value={true}><ClerkProvider
       publishableKey={config.publishable_key}
-      proxyUrl={config.proxy_url || undefined}
+      proxyUrl={config.proxy_url ? new URL(config.proxy_url, apiOrigin).href : undefined}
       appearance={appearance}
       routerPush={(to) => navigate(to)}
       routerReplace={(to) => navigate(to, { replace: true })}

@@ -1,26 +1,49 @@
 """Test isolation is unconditional, including when the shell has live settings."""
+import asyncio
 import os
+import subprocess
+import tempfile
+from pathlib import Path
+import uuid
 import socket
 from unittest.mock import patch
 
 import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
-from mongomock_motor import AsyncMongoMockClient
+from database import Database
 
-os.environ.update(MONGO_URL="mongodb://127.0.0.1:1", DB_NAME="arena_test",
+os.environ.update(DATABASE_URL="postgresql:///never_connect?host=/nonexistent", DATABASE_SCHEMA="test", RUN_WORKER="0",
                   CLERK_PUBLISHABLE_KEY="pk_test_local", CLERK_SECRET_KEY="local-only",
                   PREDICTION_ENC_KEY=Fernet.generate_key().decode(), CALLBACK_SECRET="local",
                   BACKUP_KEY=Fernet.generate_key().decode(), PUBLIC_ORIGIN="https://example.test",
                   CORS_ORIGINS="https://example.test", PAYHERO_CHANNEL_ID="8", AT_API_KEY="",
                   WEBHOOK_CRON_SECRET="local", FOOTYSTATS_API_KEY="", EMERGENT_LLM_KEY="")
-with patch("dotenv.load_dotenv"), patch("motor.motor_asyncio.AsyncIOMotorClient", AsyncMongoMockClient):
+with patch("dotenv.load_dotenv"):
     import server
     import core
 
 
+@pytest.fixture(scope="session")
+def cluster():
+    # Build a new cluster per pytest worker. No supplied DSN or existing PGDATA is trusted.
+    binaries = Path(subprocess.check_output(["pg_config", "--bindir"], text=True).strip())
+    with tempfile.TemporaryDirectory(prefix="oa-", dir="/tmp") as path:
+        data = path + "/data"
+        clean = {k: v for k, v in os.environ.items() if not k.startswith("PG")}
+        subprocess.run([binaries / "initdb", "-D", data, "-A", "trust", "--no-locale", "-E", "UTF8"],
+                       env=clean, check=True, stdout=subprocess.DEVNULL)
+        ctl = [str(binaries / "pg_ctl"), "-D", data]
+        subprocess.run([*ctl, "-l", path + "/server.log", "-o", f"-k {path} -c listen_addresses='' -F", "start"],
+                       env=clean, check=True)
+        try:
+            yield f"postgresql:///postgres?host={path}"
+        finally:
+            subprocess.run([*ctl, "-m", "fast", "stop"], env=clean, check=True)
+
+
 @pytest.fixture(autouse=True)
-def isolated(monkeypatch, tmp_path):
+def isolated(monkeypatch, tmp_path, cluster, request):
     def offline(*args, **kwargs):
         raise AssertionError("Network disabled during tests")
 
@@ -34,7 +57,16 @@ def isolated(monkeypatch, tmp_path):
 
     monkeypatch.setattr(socket.socket, "connect", local_only)
     monkeypatch.setenv("BACKUP_DIR", str(tmp_path))
-    database = AsyncMongoMockClient().arena_test
+    database = Database(cluster, "test_" + uuid.uuid4().hex)
+    asyncio.run(database.initialize(fresh=True))
+
+    # TestClient and synchronous fixtures use separate event loops.
+    async def unpooled():
+        pass
+
+    monkeypatch.delenv("VERCEL", raising=False)
+    if "api_client" in request.fixturenames:
+        monkeypatch.setattr(database, "start", unpooled)
     import sys
     old = core.db
     for module in list(sys.modules.values()):

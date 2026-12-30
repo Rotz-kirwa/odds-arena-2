@@ -1,6 +1,5 @@
 from unittest.mock import AsyncMock, Mock
 
-import mongomock
 import pytest
 from fastapi import HTTPException
 
@@ -26,9 +25,8 @@ async def test_restore_integrity(isolated, tmp_path):
     await isolated.users.insert_one({"name": "private-user"})
     path = tmp_path / await recovery.backup()
     assert b"private-user" not in path.read_bytes()
-    client = mongomock.MongoClient()
-    target = recovery.restore(path, client)
-    assert client[target].users.find_one()["name"] == "private-user"
+    target = await recovery.restore(path, isolated.options["dsn"])
+    assert (await target.users.find_one())["name"] == "private-user"
     path.write_bytes(path.read_bytes().splitlines(keepends=True)[0])
     with pytest.raises(ValueError):
         recovery.verify(path)
@@ -104,10 +102,12 @@ def test_cors(api_client):
             "Access-Control-Request-Method": "GET"}).status_code == expected
 
 
-async def test_ttl_migration(isolated):
-    from retention import migrate_retention
+async def test_postgres_retention(isolated):
+    from retention import prune
     await isolated.api_calls.insert_one({"at": core.now_iso()})
-    await migrate_retention(isolated)
-    assert isinstance((await isolated.api_calls.find_one())["at"], str)
-    await migrate_retention(isolated, apply=True)
-    assert isinstance((await isolated.api_calls.find_one())["at"], core.datetime)
+    await isolated.api_calls.insert_one({"at": "2001-01-01T00:00:00+00:00"})
+    await isolated.api_calls.insert_one({"at": "invalid"})
+    assert (await prune(isolated))["api_calls"] == 1
+    assert await isolated.api_calls.count_documents({}) == 3
+    assert (await prune(isolated, apply=True))["api_calls"] == 1
+    assert await isolated.api_calls.count_documents({}) == 2
