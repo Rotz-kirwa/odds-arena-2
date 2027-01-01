@@ -1,0 +1,24 @@
+{
+  "id": "/",
+  "name": "Odds Arena",
+  "short_name": "Odds Arena",
+  "description": "Browse football and basketball predictions, match highlights, results and football news.",
+  "lang": "en",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#050807",
+  "background_color": "#050807",
+  "categories": ["sports", "news"],
+  "icons": [
+    { "src": "/icons/app-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/app-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Football predictions", "short_name": "Football", "url": "/predictions?sport=football" },
+    { "name": "Basketball predictions", "short_name": "Basketball", "url": "/predictions?sport=basketball" },
+    { "name": "Results", "url": "/results" },
+    { "name": "Football news", "url": "/blog" }
+  ]
+}

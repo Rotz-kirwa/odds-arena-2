@@ -1,0 +1,52 @@
+# API only. Set secrets in Render when creating the service.
+services:
+  - type: web
+    name: odds-arena-2-api
+    runtime: python
+    rootDir: backend
+    plan: free
+    autoDeployTrigger: "off"
+    buildCommand: python -m pip install -r requirements.txt
+    startCommand: uvicorn server:app --host 0.0.0.0 --port $PORT --no-access-log
+    healthCheckPath: /api/ready
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: PREDICTION_ENC_KEY
+        sync: false
+      - key: PAYHERO_ACCOUNT_ID
+        sync: false
+      - key: PAYHERO_CHANNEL_ID
+        sync: false
+      - key: PAYHERO_API_USERNAME
+        sync: false
+      - key: PAYHERO_API_PASSWORD
+        sync: false
+      - key: CALLBACK_SECRET
+        sync: false
+      - key: ONFON_CLIENT_ID
+        sync: false
+      - key: ONFON_SENDER_ID
+        sync: false
+      - key: ONFON_API_KEY
+        sync: false
+      - key: ONFON_ACCESS_KEY
+        sync: false
+      - key: ONFON_OTP_SECRET
+        sync: false
+      - key: RUN_SUBSCRIBER_SMS
+        value: "1"
+      - key: PUBLIC_ORIGIN
+        sync: false
+      - key: ADMIN_ORIGIN
+        value: https://truetips.co.ke
+      - key: ADMIN_ACCOUNTS
+        sync: false
+      - key: CLERK_SECRET_KEY
+        sync: false
+      - key: CLERK_PUBLISHABLE_KEY
+        sync: false
+      - key: CLERK_ISSUER
+        sync: false
+      - key: RUN_WORKER
+        value: "0"

@@ -16,15 +16,23 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request  
 from fastapi.responses import JSONResponse  # noqa: E402
 from starlette.middleware.cors import CORSMiddleware  # noqa: E402
 
-from reporting import backfill, statistics, visible  # noqa: E402
+import deep_analysis  # noqa: E402
+import scoreboard  # noqa: E402
+import football_espn  # noqa: E402
+import basketball_ticket  # noqa: E402
+import subscriber_sms  # noqa: E402
+from reporting import backfill, published_jackpots, statistics, visible  # noqa: E402
 from jobs import enqueue, worker  # noqa: E402
 from clerk_auth import clerk_router, allowed_origins  # noqa: E402
-from core import (active_filter, STAFF, active_sports, client_ip, current_member, db, hit, new_id,  # noqa: E402
+from core import (active_filter, FOOTBALL_MAX_DAYS, STAFF, active_sports, client_ip, current_member, db, get_settings, hit, new_id,  # noqa: E402
                   now, now_iso, optional_member, rate_limit, unseal)
-from footystats import fetch_and_generate, settle_footystats  # noqa: E402
+from footystats import fetch_and_generate, refresh_football, settle_footystats  # noqa: E402
 from recovery import backup  # noqa: E402
 from payments import reconcile_queued, router as pay_router  # noqa: E402
-from admin import router as admin_router, view_prediction, view_jackpot  # noqa: E402
+from admin import JACKPOT_PROVIDERS, JackpotProvider, infer_provider, router as admin_router, view_prediction, view_jackpot  # noqa: E402
+from welcome import router as welcome_router  # noqa: E402
+from phone_auth import router as phone_router  # noqa: E402
+from blog_news import refresh_news, router as blog_router  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 log = logging.getLogger("server")
@@ -32,11 +40,32 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 TZ = ZoneInfo("Africa/Nairobi")
 
 SPORTS = ["football", "basketball", "jackpots"]
+FOOTBALL_FEATURES = [
+    "All Premium Football Predictions",
+    "Detailed Match Analysis & Highlights",
+    "Advanced AI Deep Analysis",
+    "90%+ AI Confidence-Filtered Picks",
+    "Daily Predictions & Performance Tracking",
+]
+BASKETBALL_FEATURES = [
+    "All Premium Basketball Predictions",
+    "In-Depth Game Analysis",
+    "Player & Team Performance Insights",
+    "Over/Under & Point Spread Predictions",
+    "Expert-Curated Daily Pick",
+]
+JACKPOT_NAME = "Jackpot Premium Package"
+JACKPOT_FEATURES = [
+    "Betika, SportPesa & Mozzart Jackpot Predictions",
+    "Advanced AI Insights & Deep Analysis",
+    "Detailed Match-by-Match Breakdown",
+    "Multi-Outcome Probability Analysis",
+    "Expert-Curated Jackpot Selections",
+]
 DEFAULT_PACKAGES = [
-    {"slug": "free", "name": "Free", "price": 0, "days": 0, "sports": [], "features": ["Daily free football tips", "Results history"], "sort": 0},
-    {"slug": "daily-football", "name": "Football Daily", "price": 50, "days": 1, "sports": ["football"], "features": ["All premium football predictions", "Match analysis & highlights"], "sort": 1},
-    {"slug": "daily-basketball", "name": "Basketball Daily", "price": 40, "days": 1, "sports": ["basketball"], "features": ["Premium basketball predictions", "NBA & international"], "sort": 2},
-    {"slug": "daily-jackpot", "name": "Jackpot Daily", "price": 60, "days": 1, "sports": ["jackpots"], "features": ["Premium jackpot tickets", "Expert selections"], "sort": 3},
+    {"slug": "daily-football", "name": "Football Daily", "price": 50, "days": 1, "sports": ["football"], "features": FOOTBALL_FEATURES, "sort": 1},
+    {"slug": "daily-basketball", "name": "Basketball Daily", "price": 40, "days": 1, "sports": ["basketball"], "features": BASKETBALL_FEATURES, "sort": 2},
+    {"slug": "daily-jackpot", "name": JACKPOT_NAME, "price": 30, "days": 1, "sports": ["jackpots"], "features": JACKPOT_FEATURES, "sort": 3},
     {"slug": "weekly", "name": "Weekly All-Access", "price": 500, "days": 7, "sports": SPORTS, "features": ["Football + Basketball + Jackpots", "Priority support"], "sort": 4, "badge": "BEST VALUE"},
     {"slug": "monthly", "name": "Monthly All-Access", "price": 1000, "days": 30, "sports": SPORTS, "features": ["Football + Basketball + Jackpots", "VIP support", "Exclusive tips"], "sort": 5},
 ]
@@ -50,6 +79,11 @@ async def migrate():
 
 
 async def seed():
+    if not await db.meta.find_one({"key": "premium_predictions_v1"}):
+        await db.predictions.update_many({"tier": "free", "sport": {"$in": ["football", "basketball"]}},
+                                         {"$set": {"tier": "premium"}})
+        await db.settings.update_one({"key": "general"}, {"$set": {"free_daily_count": 0}})
+        await db.meta.insert_one({"key": "premium_predictions_v1", "at": now_iso()})
     if not await db.meta.find_one({"key": "migration_v2"}):
         # v2: legacy demo `matches` collection is no longer read; old Daraja records are archived, not deleted.
         await db.payments.update_many({"user_id": {"$exists": False}}, {"$set": {"archived": True, "status": "legacy"}})
@@ -60,6 +94,45 @@ async def seed():
                 {"$setOnInsert": {"id": new_id(), "active": True, "created_at": now_iso(), **p}}, upsert=True)
 
 
+    if not await db.meta.find_one({"key": "pricing_v1"}):
+        # Upgrade existing catalogs once, preserving subsequent admin edits and payment history.
+        await db.packages.update_one({"slug": "daily-jackpot", "price": 60}, {"$set": {"price": 30}})
+        await db.packages.update_one({"slug": "free", "price": 0}, {"$set": {"active": False}})
+        await db.meta.insert_one({"key": "pricing_v1", "at": now_iso()})
+
+    if not await db.meta.find_one({"key": "football_features_v2"}):
+        # Only upgrade the original catalog copy. Preserve custom features and prices.
+        await db.packages.update_one(
+            {"slug": "daily-football", "sports": ["football"],
+             "features": ["All premium football predictions", "Match analysis & highlights"]},
+            {"$set": {"features": FOOTBALL_FEATURES}},
+        )
+        await db.meta.insert_one({"key": "football_features_v2", "at": now_iso()})
+
+    if not await db.meta.find_one({"key": "basketball_jackpot_copy_v1"}):
+        await db.packages.update_one(
+            {"slug": "daily-basketball", "sports": ["basketball"],
+             "features": ["Premium basketball predictions", "NBA & international"]},
+            {"$set": {"features": BASKETBALL_FEATURES}},
+        )
+        await db.packages.update_one(
+            {"slug": "daily-jackpot", "sports": ["jackpots"],
+             "features": ["Premium jackpot tickets", "Expert selections"]},
+            {"$set": {"features": JACKPOT_FEATURES}},
+        )
+        await db.packages.update_one(
+            {"slug": "daily-jackpot", "name": "Jackpot Daily", "sports": ["jackpots"]},
+            {"$set": {"name": JACKPOT_NAME}},
+        )
+        await db.meta.insert_one({"key": "basketball_jackpot_copy_v1", "at": now_iso()})
+
+    if not await db.meta.find_one({"key": "jackpot_providers_v1"}):
+        async for ticket in db.jackpots.find({"provider": None}, {"id": 1, "name": 1}):
+            provider = infer_provider(ticket.get("name", ""))
+            if provider:
+                await db.jackpots.update_one({"id": ticket["id"], "provider": None}, {"$set": {"provider": provider}})
+        await db.meta.insert_one({"key": "jackpot_providers_v1", "at": now_iso()})
+
     if not await db.meta.find_one({"key": "reporting_v1"}):
         await backfill()
         await db.meta.update_one({"key": "reporting_v1"}, {"$set": {"at": now_iso()}}, upsert=True)
@@ -68,15 +141,25 @@ async def seed():
 @asynccontextmanager
 async def lifespan(app):
     await db.start()
-    task = None
+    tasks = []
     try:
         await migrate()
         if not os.getenv("VERCEL") and os.getenv("RUN_WORKER", "1") == "1":
-            task = asyncio.create_task(worker(JOBS))
+            tasks.append(asyncio.create_task(worker(JOBS)))
+        if not os.getenv("VERCEL") and os.getenv("BLOG_AUTO_REFRESH", "1") == "1":
+            tasks.append(asyncio.create_task(refresh_news()))
+        if not os.getenv("VERCEL") and subscriber_sms.enabled():
+            tasks.append(asyncio.create_task(subscriber_sms.run()))
+        if not os.getenv("VERCEL") and scoreboard.enabled():
+            tasks.append(asyncio.create_task(scoreboard.run()))
+        if (not os.getenv("VERCEL") and (os.getenv("FOOTYSTATS_API_KEY") or football_espn.enabled())
+                and os.getenv("FOOTYSTATS_AUTO_REFRESH", "1") == "1"):
+            tasks.append(asyncio.create_task(refresh_football()))
         yield
     finally:
-        if task:
+        for task in tasks:
             task.cancel()
+        for task in tasks:
             with suppress(asyncio.CancelledError):
                 await task
         await db.close()
@@ -115,7 +198,7 @@ async def me(member: dict = Depends(current_member)):
     unread = await db.notifications.count_documents({"user_id": member["user_id"], "read": False})
     return {"user_id": member["user_id"], "role": member["role"], "email": member.get("email"), "phone": member.get("phone"),
             "name": member.get("name"), "subscriptions": subs, "sports": sorted({s for x in subs for s in x["sports"]}),
-            "unread": unread, "staff": member["role"] in STAFF}
+            "unread": unread, "staff": member["role"] in STAFF, "sms_picks": subscriber_sms.enabled()}
 
 
 @api.get("/me/payments")
@@ -143,7 +226,9 @@ async def history(member: dict = Depends(current_member)):
 
 @api.get("/packages")
 async def packages():
-    return await db.packages.find({"active": True}, {"_id": 0}).sort("sort", 1).to_list(50)
+    plans = await db.packages.find({"active": True}, {"_id": 0}).sort("sort", 1).to_list(50)
+    available = deep_analysis.configured()
+    return [deep_analysis.public_package(plan, available) for plan in plans]
 
 
 @api.get("/announcements")
@@ -157,24 +242,41 @@ async def posts():
 
 
 @api.get("/predictions")
-async def predictions(request: Request, sport: str = Query("football"), day: str | None = Query(None, alias="date")):
+async def predictions(request: Request, sport: str = Query("football"), day: str | None = Query(None, alias="date"),
+                      upcoming: bool = False, days_ahead: int = Query(FOOTBALL_MAX_DAYS, ge=0, le=FOOTBALL_MAX_DAYS)):
     if sport not in ("football", "basketball", "all"):
         raise HTTPException(400, "Unknown sport")
+    if upcoming and (day or sport != "football"):
+        raise HTTPException(400, "Upcoming football cannot be combined with a date or another sport")
     member = await optional_member(request)
     sports = await active_sports(member)
     d = day or today()
-    q = {"date": d, "status": "published", "publish_at": {"$not": {"$gt": now_iso()}}}
+    published = visible()
+    base = now().astimezone(TZ).date()
+    horizon = min(days_ahead, (await get_settings())["football_days_ahead"]) if upcoming else 5
+    end = (base + timedelta(days=horizon)).isoformat()
+    q = {"date": d, **published}
+    if upcoming:
+        q = {**published, "date": {"$gte": d, "$lte": end}, "result": "pending", "kickoff": {"$gt": now_iso()}}
     selected = {"$in": ["football", "basketball"]} if sport == "all" else sport
     items = await db.predictions.find({**q, "sport": selected}, {"_id": 0}).sort("kickoff", 1).to_list(None)
     counts = {s: await db.predictions.count_documents({**q, "sport": s}) for s in ("football", "basketball")}
-    counts["jackpots"] = await db.jackpots.count_documents({"status": "published"})
+    counts["jackpots"] = await db.jackpots.count_documents(published_jackpots(now()))
     nxt = None
-    if not items:
-        doc = await db.predictions.find_one({"date": {"$gt": d}, "sport": selected, "status": "published",
-                                             "publish_at": {"$not": {"$gt": now_iso()}}}, {"_id": 0, "date": 1}, sort=[("date", 1)])
+    if not items and not upcoming:
+        doc = await db.predictions.find_one({"date": {"$gt": d}, "sport": selected, **published},
+                                            {"_id": 0, "date": 1}, sort=[("date", 1)])
         nxt = doc and doc["date"]
-    return {"date": d, "today": today(), "items": [view_prediction(p, sports) for p in items], "counts": counts,
-            "premium": sorted(sports), "next_date": nxt}
+    week = {"$gte": (base - timedelta(days=1)).isoformat(), "$lte": (base + timedelta(days=5)).isoformat()}
+    dates = await db.predictions.distinct("date", {**published, "sport": selected, "date": week})
+    key = "scoreboard" if sport == "basketball" else {"$in": ["footystats_last_run", "espn_football"]}
+    feed = await db.meta.find_one({"key": key}, {"_id": 0, "at": 1}, sort=[("at", -1)])
+    response = {"date": d, "today": today(), "items": [view_prediction(p, sports) for p in items], "counts": counts,
+                "premium": sorted(sports), "next_date": nxt, "available_dates": sorted(dates), "updated": (feed or {}).get("at")}
+    if sport == "basketball":
+        ticket = await db.meta.find_one({"key": f"{basketball_ticket.KIND}:{d}"})
+        response["ticket"] = basketball_ticket.view(ticket, sports) if ticket else None
+    return response
 
 
 @api.get("/predictions/{pid}")
@@ -193,47 +295,67 @@ async def prediction_ai(pid: str, request: Request):
     v = view_prediction(p, await active_sports(await optional_member(request)), full=True)
     if v["locked"]:
         raise HTTPException(403, "Premium required")
-    cached = await db.analyses.find_one({"match_id": pid}, {"_id": 0})
-    if cached:
-        return cached
-    prompt = (f"{p['sport']} match {p['home']} vs {p['away']} ({p['league']}). Pick: {v['label']} with {v['probability']}% "
-              f"probability ({v.get('basis')}). Facts: " + "; ".join(v.get("highlights") or []) +
-              ". Using ONLY these facts, write 2 short paragraphs (max 110 words) explaining the pick and the main risk. "
-              "Do not invent statistics, injuries or news. Plain text.")
-    if not os.environ.get("EMERGENT_LLM_KEY"):
-        raise HTTPException(503, "AI summaries unavailable")
-    try:
-        from emergentintegrations.llm.chat import LlmChat, StreamDone, TextDelta, UserMessage
-    except ImportError:
-        raise HTTPException(503, "AI summaries unavailable")
-    chat = LlmChat(api_key=os.environ["EMERGENT_LLM_KEY"], session_id=f"pred-{pid}",
-                   system_message="You are a careful, responsible sports analyst.").with_model("anthropic", "claude-sonnet-4-6")
-    text = ""
-    try:
-        async for ev in chat.stream_message(UserMessage(text=prompt)):
-            if isinstance(ev, TextDelta):
-                text += ev.content
-            elif isinstance(ev, StreamDone):
-                break
-    except Exception as exc:
-        log.error("ai failed: %s", exc)
-        raise HTTPException(503, "AI write-up is unavailable right now")
-    doc = {"match_id": pid, "text": text.strip(), "created_at": now_iso()}
-    await db.analyses.update_one({"match_id": pid}, {"$setOnInsert": doc}, upsert=True)
-    return doc
+    facts = {k: v.get(k) for k in ("sport", "league", "home", "away", "market", "pick", "label", "odds",
+                                   "probability", "basis", "analysis", "highlights", "alternatives")}
+    return await deep_analysis.analyse(pid, facts, deep_analysis.match_breakdown(v))
+
+
+@api.get("/jackpots/{jid}/ai", dependencies=[Depends(rate_limit("ai", 10, 60))])
+async def jackpot_ai(jid: str, request: Request):
+    ticket = await db.jackpots.find_one({"id": jid, **published_jackpots(now())}, {"_id": 0})
+    if not ticket:
+        raise HTTPException(404, "Ticket not found")
+    view = view_jackpot(ticket, await active_sports(await optional_member(request)))
+    if view["locked"]:
+        raise HTTPException(403, "Premium required")
+    fixtures = [{k: f.get(k) for k in ("home", "away", "league", "pick", "odds", "insight")} for f in view["fixtures"]]
+    return await deep_analysis.analyse(f"jackpot:{jid}", {"fixtures": fixtures}, deep_analysis.ticket_breakdown(view))
+
+
+@api.get("/jackpots/providers")
+async def jackpot_providers():
+    """Homepage previews only include public details of the next open round."""
+    previews = {}
+    stamp = now()
+    for provider in JACKPOT_PROVIDERS:
+        query = {"provider": provider, **published_jackpots(stamp), "fixtures": {"$elemMatch": {"outcome": "pending"}}}
+        fields = {"id": 1, "name": 1, "prize": 1, "closes_at": 1, "fixtures": 1, "_id": 0}
+        undated = None
+        async for ticket in db.jackpots.find(query, fields).sort("closes_at", 1):
+            if not ticket.get("closes_at"):
+                undated = ticket
+                continue
+            try:
+                if datetime.fromisoformat(ticket["closes_at"]) > stamp:
+                    previews[provider] = ticket
+                    break
+            except (TypeError, ValueError):
+                continue
+        if provider not in previews and undated:
+            previews[provider] = undated
+    return {key: {"id": t["id"], "name": t["name"], "prize": t.get("prize"), "closes_at": t.get("closes_at"),
+                  "games": len(t["fixtures"])} for key, t in previews.items()}
 
 
 @api.get("/jackpots")
-async def jackpots(request: Request):
+async def jackpots(request: Request, provider: JackpotProvider | None = None):
     sports = await active_sports(await optional_member(request))
-    items = await db.jackpots.find({"status": "published"}, {"_id": 0}).sort("closes_at", -1).to_list(20)
+    query = published_jackpots(now())
+    if provider:
+        query["provider"] = provider
+    items = await db.jackpots.find(query, {"_id": 0}).sort("closes_at", -1).to_list(20)
     return [view_jackpot(j, sports) for j in items]
 
 
 @api.get("/results")
 async def results(f: str = Query("all", alias="filter"), limit: int = Query(50, ge=1, le=200), skip: int = Query(0, ge=0)):
+    if f == "basketball-jackpots":
+        finished = {"kind": basketball_ticket.KIND, "result": {"$in": ["won", "lost", "void"]}}
+        tickets = await db.meta.find(finished).sort("date", -1).skip(skip).to_list(limit)
+        return {"items": [basketball_ticket.view(t, set()) for t in tickets],
+                "total": await db.meta.count_documents(finished)}
     if f == "jackpots":
-        qj = {"status": "published", "fixtures": {"$not": {"$elemMatch": {"outcome": "pending"}}}}
+        qj = {**published_jackpots(now(), include_closed=True), "fixtures": {"$not": {"$elemMatch": {"outcome": "pending"}}}}
         tickets = await db.jackpots.find(qj, {"_id": 0}).sort("closes_at", -1).skip(skip).to_list(limit)
         return {"items": [view_jackpot(j, {"jackpots"}) for j in tickets], "total": await db.jackpots.count_documents(qj)}
     if f not in ("all", "won", "lost", "football", "basketball"):
@@ -247,7 +369,8 @@ async def results(f: str = Query("all", alias="filter"), limit: int = Query(50, 
     out = []
     for p in items:  # settled results are public: reveal the pick after the match
         s = unseal(p.get("secret"))
-        out.append({k: p.get(k) for k in ("id", "sport", "league", "home", "away", "kickoff", "date", "ft", "result", "probability", "market")}
+        out.append({k: p.get(k) for k in ("id", "sport", "league", "home", "away", "kickoff", "date", "ft", "result",
+                                           "probability", "market", "home_logo", "away_logo", "league_logo")}
                    | {"pick": s.get("pick"), "label": s.get("label"), "odds": s.get("odds")})
     return {"items": out, "total": await db.predictions.count_documents(q)}
 
@@ -258,11 +381,15 @@ async def stats():
 
 
 async def job_fetch():
-    return await fetch_and_generate()
+    try:
+        return await fetch_and_generate()
+    finally:
+        await football_espn.refresh()
 
 
 async def job_settle():
     try:
+        await football_espn.refresh(results_only=True)
         return await settle_footystats()
     finally:
         await reconcile_queued()
@@ -319,6 +446,9 @@ async def ready():
 app.state.jobs = JOBS
 app.state.backup = backup
 app.include_router(api)
+app.include_router(welcome_router)
+app.include_router(phone_router)
+app.include_router(blog_router)
 app.include_router(clerk_router)
 app.include_router(pay_router)
 app.include_router(admin_router)

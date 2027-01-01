@@ -109,7 +109,7 @@ export const PLANS = [
     features: ["Daily football predictions", "All major leagues", "Expert analysis", "Win rate tracking"] },
   { id: "basketball", title: "Basketball", sub: "NBA & International", price: 40, per: "/day", tone: "orange", icon: "basketball", group: "daily",
     features: ["Daily basketball predictions", "NBA & International games", "Real-time updates", "Performance stats"] },
-  { id: "jackpot", title: "Jackpot", sub: "High-odds opportunities", price: 60, per: "/day", tone: "gold", icon: "trophy", group: "daily",
+  { id: "jackpot", title: "Jackpot", sub: "High-odds opportunities", price: 30, per: "/day", tone: "gold", icon: "trophy", group: "daily",
     features: ["Exclusive jackpot tips", "High-odds combinations", "Multi-bet strategies", "Expert jackpot analysis"] },
   { id: "weekly", title: "Weekly", subTitle: "All-Access", sub: "Everything included", price: 500, per: "/7 days", save: "Save 30%", tone: "solid", icon: "gem", badge: "BEST VALUE", group: "all",
     features: ["All predictions included", "Football + Basketball + Jackpots", "Priority support", "Unlimited access", "Mobile app included"] },

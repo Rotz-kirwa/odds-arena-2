@@ -17,7 +17,9 @@ design_guidelines.json
 **/node_modules/
 **/backups/
 **/*.oa
-backend/tests/
-backend/pytest.ini
+backend/
+render*.yaml
 frontend/tests/
 frontend/build/
+
+/admin/

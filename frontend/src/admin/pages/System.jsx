@@ -9,13 +9,13 @@ const Settings = () => {
   const { busy, run } = useAction();
   useEffect(() => { if (data) setF(data); }, [data]);
   if (!f) return error ? <Btn onClick={reload}>Retry settings</Btn> : <p role="status">Loading settings…</p>;
-  const save = () => run("patch", "/admin/settings", { min_probability: Number(f.min_probability), free_daily_count: Number(f.free_daily_count), fetch_days_ahead: Number(f.fetch_days_ahead), auto_publish: f.auto_publish, payhero_channel_id: f.payhero_channel_id ? Number(f.payhero_channel_id) : null }, "Settings saved");
+  const save = () => run("patch", "/admin/settings", { min_probability: Number(f.min_probability), fetch_days_ahead: Number(f.fetch_days_ahead), football_days_ahead: Number(f.football_days_ahead ?? 30), auto_publish: f.auto_publish, payhero_channel_id: f.payhero_channel_id ? Number(f.payhero_channel_id) : null }, "Settings saved");
   return (
     <Card title="Prediction & payment settings" testid="admin-settings" actions={<Btn size="sm" disabled={busy} onClick={save} data-testid="save-settings">Save settings</Btn>}>
-      <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-4">
+      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
         <Field label="Min. probability %" hint="70 or higher"><Input type="number" min="70" max="99" value={f.min_probability} onChange={(e) => setF({ ...f, min_probability: e.target.value })} data-testid="set-minprob" /></Field>
-        <Field label="Free picks per day"><Input type="number" min="0" value={f.free_daily_count} onChange={(e) => setF({ ...f, free_daily_count: e.target.value })} data-testid="set-free" /></Field>
-        <Field label="Days ahead to fetch"><Input type="number" min="0" max="3" value={f.fetch_days_ahead} onChange={(e) => setF({ ...f, fetch_days_ahead: e.target.value })} data-testid="set-days" /></Field>
+        <Field label="Football days ahead" hint="Up to 30 days"><Input type="number" min="0" max="30" value={f.football_days_ahead ?? 30} onChange={(e) => setF({ ...f, football_days_ahead: e.target.value })} data-testid="set-football-days" /></Field>
+        <Field label="Basketball days ahead"><Input type="number" min="0" max="3" value={f.fetch_days_ahead} onChange={(e) => setF({ ...f, fetch_days_ahead: e.target.value })} data-testid="set-days" /></Field>
         <Field label="FootyStats picks"><Select value={f.auto_publish ? "yes" : "no"} onChange={(e) => setF({ ...f, auto_publish: e.target.value === "yes" })} options={[["yes", "Publish automatically"], ["no", "Keep as drafts"]]} data-testid="set-autopublish" /></Field>
         <Field label="PayHero channel ID" hint="Blank = default"><Input type="number" value={f.payhero_channel_id || ""} onChange={(e) => setF({ ...f, payhero_channel_id: e.target.value })} data-testid="set-channel" /></Field>
       </div>
@@ -36,6 +36,12 @@ const Health = ({ s, busy, job }) => {
           <div className="a-panel p-4"><div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-400 mb-3"><Activity size={14} />Last 24h calls</div>
             {Object.entries(s.calls || {}).map(([p, c]) => <div key={p} className="py-1.5 flex justify-between gap-2" data-testid={`calls-${p}`}><b className="capitalize">{p}</b><span className="mono text-xs"><span className="text-[var(--a-green)]">{c.ok_24h} ok</span> · <span className={c.errors_24h ? "text-red-300" : ""}>{c.errors_24h} err</span>{c.last?.remaining != null && <> · {c.last.remaining} left</>}</span></div>)}
             <div className="mt-3 pt-3 border-t border-white/5 text-xs text-zinc-400" data-testid="last-fetch">Last fetch: {m.footystats_last_run ? `${fmtDateTime(m.footystats_last_run.at)}, ${m.footystats_last_run.created} new of ${m.footystats_last_run.scanned}` : "never"}</div>
+            {m.footystats_last_run?.qualifying_leagues != null && (
+              <p className="mt-2 text-xs text-zinc-300">
+                {m.footystats_last_run.qualifying_leagues} competitions with qualifying matches over {m.footystats_last_run.days_ahead + 1} days.
+                {" "}<a href="https://footystats.org/api/u/api-settings" target="_blank" rel="noreferrer" className="underline">Manage FootyStats leagues ({m.footystats_last_run.selected_leagues})</a>
+              </p>
+            )}
             {m.footystats_last_error && <div className="text-xs text-red-300 mt-1">Last error: {m.footystats_last_error.error} ({fmtDateTime(m.footystats_last_error.at)})</div>}</div>
           <div className="a-panel p-4"><div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-400 mb-3">PayHero channels</div>
             {s.channels_error && <p className="text-red-300 text-xs">{s.channels_error}</p>}

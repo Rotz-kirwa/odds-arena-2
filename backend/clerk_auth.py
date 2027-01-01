@@ -32,9 +32,13 @@ def public_origin():
     return value
 
 
+def admin_origin():
+    return os.getenv("ADMIN_ORIGIN", "").strip().rstrip("/")
+
+
 def allowed_origins():
     return {s.strip().rstrip("/") for s in (os.getenv("CORS_ORIGINS", "") + "," +
-            os.getenv("PUBLIC_ORIGIN", "")).split(",") if s.strip() not in ("", "*")}
+            os.getenv("PUBLIC_ORIGIN", "") + "," + admin_origin()).split(",") if s.strip() not in ("", "*")}
 
 
 def _publishable_key() -> str:
@@ -54,12 +58,24 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else ""
 
 
+def phone_cookie(request: Request) -> str:
+    if (not _is_production() and request.url.hostname in ("localhost", "127.0.0.1", "::1")
+            and not os.getenv("RENDER") and not os.getenv("VERCEL")):
+        return "oa_phone_dev"
+    return "__Host-oa_phone"
+
+
 @clerk_router.get("/clerk/config")
-def clerk_config():
+def clerk_config(request: Request, response: Response):
     """What the frontend or app needs to start Clerk (the publishable key is public)."""
+    from phone_auth import enabled
     key = _publishable_key()
+    response.headers["Cache-Control"] = "private, no-store"
     return {
         "enabled": bool(key and _secret_key()),
+        "admin_origin": admin_origin(),
+        "onfon": enabled(),
+        "phone_session": enabled() and bool(request.cookies.get(phone_cookie(request))),
         "publishable_key": key,
         "proxy_url": PROXY_PATH if _is_production() else "",
     }
@@ -128,13 +144,17 @@ def verify_session_token(token: str) -> dict:
 def require_user(request: Request) -> dict:
     """FastAPI dependency: the signed-in user from `Authorization: Bearer`
     (frontend or app getToken()) or Clerk's `__session` cookie; user["user_id"] is stable."""
+    auth = request.headers.get("authorization", "")
+    if not auth and not request.cookies.get("__session") and not request.cookies.get(phone_cookie(request)):
+        raise HTTPException(401, "Not signed in")
+    if not auth and request.method not in ("GET", "HEAD") and request.headers.get("origin") not in allowed_origins():
+        raise HTTPException(403, "Untrusted origin")
+    if not auth and (phone_session := request.cookies.get(phone_cookie(request))):
+        return {"phone_session": phone_session}
     if not _secret_key():
         raise HTTPException(status_code=503, detail="Clerk is not configured")
-    auth = request.headers.get("authorization", "")
     token = auth[7:] if auth.lower().startswith("bearer ") else request.cookies.get("__session", "")
     if not token:
         raise HTTPException(status_code=401, detail="Not signed in")
-    if not auth and request.method not in ("GET", "HEAD") and request.headers.get("origin") not in allowed_origins():
-        raise HTTPException(403, "Untrusted origin")
     claims = verify_session_token(token)
     return {"user_id": claims["sub"], "session_id": claims.get("sid"), "claims": claims}

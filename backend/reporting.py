@@ -1,11 +1,20 @@
 """Aggregate published outcomes over Nairobi calendar days."""
-from datetime import date, timedelta
+from datetime import date, timedelta, timezone
 
 from core import db, now_iso, unseal
 
 
 def visible():
     return {"status": "published", "publish_at": {"$not": {"$gt": now_iso()}}}
+
+
+def published_jackpots(stamp, *, include_closed=False):
+    """Ticket windows are UTC, inclusive at opening and exclusive at closing."""
+    at = stamp.astimezone(timezone.utc).isoformat()
+    query = {"status": "published", "opens_at": {"$not": {"$gt": at}}}
+    if not include_closed:
+        query["$or"] = [{"closes_at": None}, {"closes_at": ""}, {"closes_at": {"$gt": at}}]
+    return query
 
 
 def metrics(pick, result):

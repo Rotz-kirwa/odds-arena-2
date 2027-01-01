@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 282 32" fill-rule="evenodd">
+  <g transform="translate(7 0) skewX(-12)">
+    <g fill="#fff">
+      <path d="M6 0H23L28 5V26L22 32H5L0 27V6ZM11 8 10 9V23L11 24H17L18 23V9L17 8Z"/>
+      <path transform="translate(31)" d="M0 0H21L27 6V25L20 32H0ZM10 8V24H15L17 22V10L15 8Z"/>
+      <path transform="translate(61)" d="M0 0H21L27 6V25L20 32H0ZM10 8V24H15L17 22V10L15 8Z"/>
+      <path transform="translate(90)" d="M6 0H27V8H11L10 9V11L11 12H22L27 17V26L21 32H0V24H16L17 23V21L16 20H5L0 15V6Z"/>
+    </g>
+    <g fill="#38ed53" transform="translate(125)">
+      <path transform="translate(0)" d="M0 32 7 0H24L30 32H20L19 26H11L10 32ZM12 19H18L16 7H14Z"/>
+      <path transform="translate(32)" d="M0 0H22L27 5V16L22 21L28 32H17L12 22H10V32H0ZM10 8V15H16L17 14V9L16 8Z"/>
+      <path transform="translate(62)" d="M0 0H24V8H10V12H22V20H10V24H24V32H0Z"/>
+      <path transform="translate(89)" d="M0 0H10L19 15V0H28V32H19L9 16V32H0Z"/>
+      <path transform="translate(119)" d="M0 32 7 0H24L30 32H20L19 26H11L10 32ZM12 19H18L16 7H14Z"/>
+    </g>
+  </g>
+</svg>

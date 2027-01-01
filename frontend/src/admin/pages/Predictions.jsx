@@ -15,9 +15,8 @@ const Editor = ({ initial, onDone }) => {
     e.preventDefault();
     const body = { league: f.league, home: f.home, away: f.away, kickoff: new Date(f.kickoff).toISOString(), market: f.market, pick: f.pick.trim(), label: f.label,
       probability: f.probability === "" ? null : Number(f.probability), odds: f.odds === "" ? null : Number(f.odds), analysis: f.analysis,
-      highlights: f.highlights.split("\n").map((s) => s.trim()).filter(Boolean), tier: f.tier, status: f.status };
+      highlights: f.highlights.split("\n").map((s) => s.trim()).filter(Boolean), status: f.status };
     body.publish_at = f.publish_at ? new Date(f.publish_at).toISOString() : null;
-    if (initial.id && initial.tier === body.tier) delete body.tier;
     const r = initial.id ? await run("patch", `/admin/predictions/${initial.id}`, body, "Prediction saved") : await run("post", "/admin/predictions", { ...body, sport: f.sport }, "Prediction created");
     if (r) onDone();
   };
@@ -34,7 +33,7 @@ const Editor = ({ initial, onDone }) => {
       <Field label="Pick label" className="sm:col-span-2"><Input required value={f.label} onChange={set("label")} placeholder="Lakers to win" data-testid="pe-label" /></Field>
       <Field label="Probability %" hint="Your own estimate"><Input type="number" step="0.1" min="0" max="100" value={f.probability} onChange={set("probability")} data-testid="pe-probability" /></Field>
       <Field label="Odds"><Input type="number" step="0.01" min="1.01" value={f.odds} onChange={set("odds")} data-testid="pe-odds" /></Field>
-      <Field label="Access"><Select value={f.tier} onChange={set("tier")} options={[["premium", "Premium"], ["free", "Free"]]} data-testid="pe-tier" /></Field>
+      <Field label="Access"><Input value="Premium" readOnly data-testid="pe-tier" /></Field>
       <Field label="Status"><Select value={f.status} onChange={set("status")} options={initial.id ? ["draft", "published", "archived"] : ["draft", "published"]} data-testid="pe-status" /></Field>
       <Field label="Analysis" className="sm:col-span-2"><Textarea value={f.analysis} onChange={set("analysis")} rows={4} data-testid="pe-analysis" /></Field>
       <Field label="Highlights" hint="One per line" className="sm:col-span-2"><Textarea value={f.highlights} onChange={set("highlights")} rows={3} data-testid="pe-highlights" /></Field>
@@ -63,7 +62,7 @@ const Filters = ({ flt, set }) => (
     <Select value={flt.sport} onChange={set("sport")} options={[["", "All sports"], ["football", "Football"], ["basketball", "Basketball"]]} data-testid="pf-sport" />
     <Select value={flt.status} onChange={set("status")} options={[["", "Any status"], "draft", "published", "archived"]} data-testid="pf-status" />
     <Select value={flt.result} onChange={set("result")} options={[["", "Any result"], "pending", "review_required", "won", "lost", "void"]} data-testid="pf-result" />
-    <Select value={flt.source} onChange={set("source")} options={[["", "Any source"], ["footystats", "FootyStats"], ["manual", "Manual"]]} data-testid="pf-source" />
+    <Select value={flt.source} onChange={set("source")} options={[["", "Any source"], ["footystats", "FootyStats"], ["espn", "ESPN"], ["manual", "Manual"]]} data-testid="pf-source" />
   </div>
 );
 
@@ -84,7 +83,7 @@ export default function PredictionsAdmin() {
     { key: "ko", label: "Kick-off", className: "whitespace-nowrap", render: (p) => fmtDateTime(p.kickoff) },
     { key: "pick", label: "Pick", render: (p) => <div><span className="text-[var(--a-green)] font-bold mono">{p.pick}</span><div className="text-xs text-zinc-400">{p.label}</div></div> },
     { key: "prob", label: "Prob.", render: (p) => <span className="mono">{p.probability != null ? `${p.probability}%` : "—"}</span> },
-    { key: "tier", label: "Access", render: (p) => <button onClick={() => quick(p, { tier: p.tier === "free" ? "premium" : "free" }, "Access updated")} title="Click to switch" data-testid={`toggle-tier-${p.id}`}><Badge>{p.tier}</Badge></button> },
+    { key: "tier", label: "Access", render: () => <Badge>premium</Badge> },
     { key: "status", label: "Status", render: (p) => <Badge>{p.status}</Badge> },
     { key: "result", label: "Result", render: (p) => (["pending", "review_required"].includes(p.result) ? <ResultBox p={p} onDone={reload} /> : <span className="flex items-center gap-2"><Badge>{p.result}</Badge><span className="text-xs text-zinc-400 mono">{p.ft}</span></span>) },
   ];

@@ -12,16 +12,13 @@ from fastapi import Depends, HTTPException, Request
 from database import Database, DuplicateKeyError
 from starlette.concurrency import run_in_threadpool
 
-from clerk_auth import require_user
+from admin_access import admin_accounts, verify_admin
+from clerk_auth import phone_cookie, require_user
 
 db = Database(os.environ["DATABASE_URL"], os.getenv("DATABASE_SCHEMA", "oddsarena"))
 
-# Highest first; keep `admin`.
-ROLES = ["admin", "editor", "member"]
 DEFAULT_ROLE = "member"
-RETIRED_ROLES = {}
-RANK = {r: len(ROLES) - i for i, r in enumerate(ROLES)}
-STAFF = ("admin", "editor")
+STAFF = ("admin",)
 ENV = "live" if os.environ.get("CLERK_PUBLISHABLE_KEY", "").startswith("pk_live_") else "preview"
 IN_ENV = {"env": {"$in": [ENV, None]}}
 SPORTS = ["football", "basketball", "jackpots"]
@@ -37,11 +34,6 @@ def now_iso() -> str:
 
 def new_id() -> str:
     return uuid.uuid4().hex
-
-
-def effective_role(role) -> str:
-    role = RETIRED_ROLES.get(role, role)
-    return role if role in ROLES else DEFAULT_ROLE
 
 
 # ---------- encryption of protected prediction content ----------
@@ -70,39 +62,69 @@ def _clerk_profile(user_id: str) -> dict:
     u = r.json()
     emails = [e for e in u.get("email_addresses", []) if (e.get("verification") or {}).get("status") == "verified"]
     phones = [p for p in u.get("phone_numbers", []) if (p.get("verification") or {}).get("status") == "verified"]
-    admins = {e.strip().lower() for e in os.environ.get("ADMIN_EMAIL", "").split(",") if e.strip()}
     return {
         "email": emails[0]["email_address"].lower() if emails else None,
         "phone": phones[0]["phone_number"] if phones else None,
         "name": " ".join(x for x in [u.get("first_name"), u.get("last_name")] if x) or None,
-        "is_admin": any(e["email_address"].lower() in admins for e in emails),
     }
 
 
+def deleted_member_key(uid: str) -> str:
+    return f"deleted-member:{ENV}:{uid}"
+
+
 async def current_member(user: dict = Depends(require_user)) -> dict:
+    if "phone_session" in user:
+        from phone_auth import session_member
+        return await session_member(user["phone_session"])
     uid = user["user_id"]
     member = await db.users.find_one({"user_id": uid}, {"_id": 0})
     if member and member.get("env") not in (ENV, None):
         raise HTTPException(403, "Account unavailable")
-    if member is None or not member.get("role"):
+    if member and member.get("disabled"):
+        raise HTTPException(403, "Account disabled")
+    admin_email = admin_accounts().get(uid)
+    if admin_email:
+        await run_in_threadpool(verify_admin, user, admin_email)
+        if not member or member.get("role") != "admin" or member.get("email") != admin_email:
+            try:
+                member = await db.users.find_one_and_update(
+                    {"user_id": uid, **IN_ENV, "disabled": {"$ne": True}},
+                    {"$setOnInsert": {"created_at": now_iso()},
+                     "$set": {"env": ENV, "role": "admin", "email": admin_email, "profile_at": now_iso()}},
+                    upsert=True, return_document=True, projection={"_id": 0})
+            except DuplicateKeyError:
+                raise HTTPException(403, "Account unavailable") from None
+    elif member is None or not member.get("role"):
+        # An existing Clerk session must not recreate a deleted app profile.
+        if await db.meta.find_one({"key": deleted_member_key(uid)}):
+            raise HTTPException(403, "Account unavailable")
         prof = await run_in_threadpool(_clerk_profile, uid)
-        role = "admin" if prof.pop("is_admin") else DEFAULT_ROLE
+        if member is None and not prof.get("phone"):
+            raise HTTPException(409, "New members must verify a mobile number.")
         contact = {**{k: v for k, v in prof.items() if v}, "profile_at": now_iso()}
         try:
-            member = await db.users.find_one_and_update(
-                {"user_id": uid},
-                {"$setOnInsert": {"user_id": uid, "created_at": now_iso()}, "$set": {"role": role, **contact}},
-                upsert=True, projection={"_id": 0}, return_document=True)
+            async with db.transaction() as conn:
+                await db.lock(conn, deleted_member_key(uid))
+                if await db.meta.find_one({"key": deleted_member_key(uid)}):
+                    raise HTTPException(403, "Account unavailable")
+                result = await db.users.update_one(
+                    {"user_id": uid, **IN_ENV, "role": {"$in": [None, ""]}},
+                    {"$setOnInsert": {"created_at": now_iso(), "env": ENV, "welcome_due": now_iso()},
+                     "$set": {"role": DEFAULT_ROLE, **contact}}, upsert=True)
+                member = {k: v for k, v in result.after.items() if k != "_id"}
+                if result.upserted_id:
+                    from welcome import WELCOME_TITLE, welcome_text
+                    await notify(uid, WELCOME_TITLE, await welcome_text())
         except DuplicateKeyError:
             member = await db.users.find_one({"user_id": uid}, {"_id": 0})
     if not member or member.get("env") not in (None, ENV):
         raise HTTPException(403, "Account unavailable")
     if member.get("disabled"):
         raise HTTPException(403, "Account disabled")
-    if member.get("profile_at", "") < (now() - timedelta(hours=1)).isoformat():
+    if not admin_email and member.get("profile_at", "") < (now() - timedelta(hours=1)).isoformat():
         try:
             profile = await run_in_threadpool(_clerk_profile, uid)
-            profile.pop("is_admin")
             profile["profile_at"] = now_iso()
             await db.users.update_one({"user_id": uid}, {"$set": profile})
             member.update(profile)
@@ -113,7 +135,8 @@ async def current_member(user: dict = Depends(require_user)) -> dict:
         await db.users.update_one({"user_id": uid}, {"$set": {"env": ENV}})
     if not member.get("last_seen") or (now() - datetime.fromisoformat(member["last_seen"])).total_seconds() > 300:
         await db.users.update_one({"user_id": uid}, {"$set": {"last_seen": now_iso()}})
-    return {**member, "env": ENV, "role": effective_role(member["role"])}
+    # A stored role alone never confers access, including legacy editors and removed admins.
+    return {**member, "env": ENV, "role": "admin" if admin_email else DEFAULT_ROLE}
 
 
 @asynccontextmanager
@@ -145,7 +168,8 @@ def require_role(*roles: str):
 
 async def optional_member(request: Request) -> dict | None:
     auth = request.headers.get("authorization", "")
-    if not auth.lower().startswith("bearer ") and not request.cookies.get("__session"):
+    if (not auth.lower().startswith("bearer ") and not request.cookies.get("__session")
+            and not request.cookies.get(phone_cookie(request))):
         return None
     try:
         return await current_member(await run_in_threadpool(require_user, request))
@@ -182,14 +206,17 @@ async def notify(user_id: str, title: str, body: str):
 
 
 # ---------- settings ----------
-DEFAULT_SETTINGS = {"free_daily_count": 2, "min_probability": 70, "payhero_channel_id": None,
-                    "footystats_timezone": "Africa/Nairobi", "fetch_days_ahead": 1, "auto_publish": True}
+FOOTBALL_MAX_DAYS = 30
+DEFAULT_SETTINGS = {"free_daily_count": 0, "min_probability": 70, "payhero_channel_id": None,
+                    "footystats_timezone": "Africa/Nairobi", "fetch_days_ahead": 3,
+                    "football_days_ahead": FOOTBALL_MAX_DAYS, "auto_publish": True}
 
 
 async def get_settings() -> dict:
     doc = await db.settings.find_one({"key": "general"}, {"_id": 0}) or {}
     s = {**DEFAULT_SETTINGS, **{k: v for k, v in doc.items() if k != "key"}}
     s["min_probability"] = max(70, int(s["min_probability"]))
+    s["free_daily_count"] = 0  # Compatibility with older admin clients.
     return s
 
 

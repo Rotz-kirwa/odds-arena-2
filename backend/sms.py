@@ -1,4 +1,4 @@
-"""Africa's Talking SMS: payment receipts and plan-expiry reminders. Silently off until AT_USERNAME/AT_API_KEY exist."""
+"""Onfon Media Bulk SMS for transactional messages and phone verification."""
 import logging
 import os
 import re
@@ -9,16 +9,29 @@ from database import DuplicateKeyError
 
 from core import db, now_iso, now
 
-AT_URL = "https://api.africastalking.com/version1/messaging/bulk"
+ONFON_URL = "https://api.onfonmedia.co.ke/v1/sms/SendBulkSMS"
 EAT = timezone(timedelta(hours=3))
 log = logging.getLogger("sms")
 
 
-def kenya_number(phone: str | None) -> str | None:
-    digits = re.sub(r"\D", "", phone or "")
-    if re.fullmatch(r"0[17]\d{8}", digits):
-        digits = "254" + digits[1:]
-    return f"+{digits}" if re.fullmatch(r"254[17]\d{8}", digits) else None
+def configured() -> bool:
+    return all(os.getenv("ONFON_" + k, "").strip() for k in ("API_KEY", "CLIENT_ID", "ACCESS_KEY", "SENDER_ID"))
+
+
+def destination(phone: str | None) -> str | None:
+    number = re.sub(r"[\s()-]", "", phone or "")
+    if re.fullmatch(r"0[17][0-9]{8}", number):
+        number = "+254" + number[1:]
+    elif re.fullmatch(r"254[17][0-9]{8}", number):
+        number = "+" + number
+    if not re.fullmatch(r"\+[1-9][0-9]{7,14}", number):
+        return None
+    if number.startswith("+254") and not re.fullmatch(r"\+254[17][0-9]{8}", number):
+        return None
+    allowed = [x.strip().lstrip("+") for x in os.getenv("ONFON_COUNTRY_CODES", "").split(",") if x.strip()]
+    if allowed and not any(code.isdigit() and number.startswith("+" + code) for code in allowed):
+        return None
+    return number
 
 
 def eat_time(iso: str) -> str:
@@ -27,34 +40,42 @@ def eat_time(iso: str) -> str:
 
 async def send_sms(event_key: str, phone: str | None, message: str) -> str:
     """Send once per event_key. Returns the outcome stored in sms_log."""
-    user, key = os.environ.get("AT_USERNAME", "").strip(), os.environ.get("AT_API_KEY", "").strip()
-    to = kenya_number(phone)
-    if not (user and key and to):
+    to = destination(phone)
+    if not (configured() and to):
         return "skipped"
     try:
-        await db.sms_log.insert_one({"event_key": event_key, "to": to[:7] + "****" + to[-2:], "status": "sending", "at": now_iso()})
+        await db.sms_log.insert_one({"event_key": event_key, "provider": "onfon", "to": "****" + to[-4:],
+                                     "status": "sending", "at": now_iso()})
     except DuplicateKeyError:
         previous = await db.sms_log.find_one_and_update(
-            {"event_key": event_key, "status": {"$nin": ["sending", "sent"]}, "attempts": {"$ne": 3}},
-            {"$set": {"status": "sending"}, "$inc": {"attempts": 1}})
+            {"event_key": event_key, "status": "rejected", "attempts": {"$ne": 3}},
+            {"$set": {"status": "sending", "provider": "onfon"}, "$inc": {"attempts": 1}})
         if not previous:
             return "duplicate"
-    payload = {"username": user, "phoneNumbers": [to], "message": message, "enqueue": 1}
-    if os.environ.get("AT_SENDER_ID", "").strip():
-        payload["senderId"] = os.environ["AT_SENDER_ID"].strip()
-    status, msg_id = "failed", None
+    payload = {"SenderId": os.environ["ONFON_SENDER_ID"].strip(),
+               "ApiKey": os.environ["ONFON_API_KEY"].strip(),
+               "ClientId": os.environ["ONFON_CLIENT_ID"].strip(),
+               "MessageParameters": [{"Number": to[1:], "Text": message}]}
+    # Never blindly repeat a request that might already have been accepted.
+    status, msg_id = "unknown", None
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0)) as c:
-            r = await c.post(AT_URL, json=payload, headers={"apiKey": key, "Accept": "application/json"})
-        recipients = ((r.json().get("SMSMessageData") or {}).get("Recipients") or []) if r.is_success else []
-        rec = recipients[0] if recipients else {}
-        code = int(rec.get("statusCode") or 0)
-        status = "sent" if code in (100, 101, 102) else f"rejected:{rec.get('status') or r.status_code}"
-        msg_id = rec.get("messageId")
-    except (httpx.HTTPError, ValueError) as e:
-        status = f"error:{type(e).__name__}"
-    await db.api_calls.insert_one({"provider": "africastalking", "endpoint": "messaging/bulk", "ok": status == "sent", "at": now()})
+            r = await c.post(ONFON_URL, json=payload, headers={"AccessKey": os.environ["ONFON_ACCESS_KEY"].strip()})
+        if r.is_success:
+            data = r.json()
+            if str(data["ErrorCode"]) not in ("0", "000"):
+                status = "rejected"
+            else:
+                recipient = data["Data"][0]
+                if (str(recipient["MobileNumber"]).lstrip("+") == to[1:] and
+                        isinstance(recipient["MessageId"], str) and recipient["MessageId"].strip()):
+                    status, msg_id = "sent", recipient["MessageId"]
+        elif 400 <= r.status_code < 500:
+            status = "rejected"
+    except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
+        pass
     await db.sms_log.update_one({"event_key": event_key}, {"$set": {"status": status, "message_id": msg_id}})
+    await db.api_calls.insert_one({"provider": "onfon", "endpoint": "sms/SendBulkSMS", "ok": status == "sent", "at": now()})
     if status != "sent":
         log.warning("sms %s: %s", event_key, status)
     return status

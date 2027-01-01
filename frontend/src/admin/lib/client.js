@@ -32,7 +32,9 @@ export function createClient(base, scope) {
       return () => clearTimeout(timer);
     }, [path, debounce]);
     const waiting = debounce && delayed !== path;
-    const shared = scope === "public" && ["/stats", "/packages", "/posts", "/announcements", "/payments/methods"].includes(path);
+    const shared = scope === "public" && ["/stats", "/packages", "/posts", "/announcements"].includes(path);
+    const refreshScores = scope === "public" && (path?.startsWith("/predictions?sport=") ||
+      path?.startsWith("/results?filter=basketball"));
     const query = useQuery({
       queryKey: [scope, shared ? "shared" : identity, path, ...deps],
       enabled: !!path && !waiting,
@@ -41,7 +43,7 @@ export function createClient(base, scope) {
       gcTime: shared ? 120000 : 0,
       retry: false,
       refetchOnWindowFocus: !shared,
-      refetchInterval: path === "/admin/system" ? 60000 : false,
+      refetchInterval: refreshScores ? 300000 : path === "/admin/system" || path?.startsWith("/jackpots") ? 60000 : false,
     });
     return {
       data: waiting || query.isError ? fallback : query.data ?? fallback,

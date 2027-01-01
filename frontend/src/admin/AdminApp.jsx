@@ -18,19 +18,18 @@ const Gate = () => {
   const { me, loaded, signedIn } = useStaff();
   if (!loaded) return <div className="oa-admin min-h-screen grid place-items-center" data-testid="admin-loading"><span className="w-8 h-8 rounded-full border-2 border-white/10 border-t-[#2edb4b] animate-spin" /></div>;
   if (!signedIn) return <SignInScreen />;
-  if (!me?.staff) return <Denied />;
-  const admin = me.role === "admin";
+  if (!me?.staff || me.role !== "admin") return <Denied />;
   return (
-    <Shell items={NAV.filter((n) => admin || n[3] === "editor")}>
+    <Shell items={NAV}>
       <Suspense fallback={<p role="status">Loading dashboard…</p>}><Routes>
-        <Route index element={<Overview admin={admin} />} />
+        <Route index element={<Overview admin />} />
         <Route path="predictions" element={<PredictionsAdmin />} />
         <Route path="jackpots" element={<JackpotsAdmin />} />
         <Route path="content" element={<ContentAdmin />} />
-        {admin && <Route path="users" element={<UsersAdmin />} />}
-        {admin && <Route path="payments" element={<PaymentsAdmin />} />}
-        {admin && <Route path="packages" element={<PackagesAdmin />} />}
-        {admin && <Route path="system" element={<SystemAdmin />} />}
+        <Route path="users" element={<UsersAdmin />} />
+        <Route path="payments" element={<PaymentsAdmin />} />
+        <Route path="packages" element={<PackagesAdmin />} />
+        <Route path="system" element={<SystemAdmin />} />
         <Route path="*" element={<Navigate to="/admin" replace />} />
       </Routes></Suspense>
     </Shell>

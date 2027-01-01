@@ -14,11 +14,17 @@ from fastapi.testclient import TestClient
 from database import Database
 
 os.environ.update(DATABASE_URL="postgresql:///never_connect?host=/nonexistent", DATABASE_SCHEMA="test", RUN_WORKER="0",
-                  CLERK_PUBLISHABLE_KEY="pk_test_local", CLERK_SECRET_KEY="local-only",
+                  ADMIN_ACCOUNTS="", CLERK_PUBLISHABLE_KEY="pk_test_local", CLERK_SECRET_KEY="local-only",
                   PREDICTION_ENC_KEY=Fernet.generate_key().decode(), CALLBACK_SECRET="local",
                   BACKUP_KEY=Fernet.generate_key().decode(), PUBLIC_ORIGIN="https://example.test",
-                  CORS_ORIGINS="https://example.test", PAYHERO_CHANNEL_ID="8", AT_API_KEY="",
-                  WEBHOOK_CRON_SECRET="local", FOOTYSTATS_API_KEY="", EMERGENT_LLM_KEY="")
+                  CORS_ORIGINS="https://example.test", PAYHERO_CHANNEL_ID="8",
+                  PAYHERO_ACCOUNT_ID="42", PAYHERO_BASIC_TOKEN="", PAYHERO_API_USERNAME="test",
+                  PAYHERO_API_PASSWORD="fake", PAYHERO_LIPWA_HANDLE="", PAYHERO_MERCHANT="",
+                  ONFON_API_KEY="", ONFON_CLIENT_ID="", ONFON_ACCESS_KEY="", ONFON_SENDER_ID="",
+                  ONFON_COUNTRY_CODES="", ONFON_OTP_SECRET="", BLOG_AUTO_REFRESH="0", SCOREBOARD_AUTO_REFRESH="0",
+                  WEBHOOK_CRON_SECRET="local", FOOTYSTATS_API_KEY="", ESPN_FOOTBALL_ENABLED="0", EMERGENT_LLM_KEY="",
+                  WHATSAPP_ACCESS_TOKEN="", WHATSAPP_PHONE_NUMBER_ID="", WHATSAPP_WELCOME_TEMPLATE="",
+                  WHATSAPP_LANGUAGE="en_US")
 with patch("dotenv.load_dotenv"):
     import server
     import core

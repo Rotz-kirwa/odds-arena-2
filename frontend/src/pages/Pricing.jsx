@@ -1,103 +1,137 @@
-import { useState, useEffect } from "react";
-import { PayDialog } from "../components/PayDialog";
-import { motion } from "framer-motion";
-import { ArrowRight, ShieldCheck, Check } from "lucide-react";
+import { useState } from "react";
+import { checkoutPath } from "../lib/checkout";
+import { useLocation, useNavigate } from "react-router-dom";
+import { ArrowRight, Check, ChevronDown, Clock, ShieldCheck, Sparkles } from "lucide-react";
 import { IMG } from "../data/mock";
 import { useApi } from "../lib/api";
 import { useMe } from "../lib/me";
-import { useNavigate } from "react-router-dom";
 
-const toCard = (k) => {
-  const s = k.sports || [];
-  const all = s.length >= 3;
-  const tone = all ? "solid" : s[0] === "basketball" ? "orange" : s[0] === "jackpots" ? "gold" : "green";
-  const icon = all ? (k.days >= 30 ? "crown" : "gem") : s[0] === "basketball" ? "basketball" : s[0] === "jackpots" ? "trophy" : "football";
-  return { ...k, title: k.name, subTitle: k.price === 0 ? "Plan" : all ? "" : "Premium", sub: s.length ? s.join(" + ") : "Free predictions",
-    per: k.price === 0 ? "" : `/${k.days} day${k.days === 1 ? "" : "s"}`, tone, icon, group: all ? "all" : "daily" };
-};
-import { Reveal } from "../components/Bits";
-import { SportBadge, toneOf } from "../components/SportIcons";
-import { TrustBar, CtaBanner } from "../components/Layout";
+const artwork = { football: IMG.ball, basketball: IMG.bball, jackpots: IMG.trophy };
+const isAllAccess = plan => plan.sports?.length >= 3;
+const duration = days => days === 1 ? "1 day" : `${days} days`;
 
-const PlanCard = ({ p, i, onPick }) => {
-  const solid = p.tone === "solid";
-  const t = toneOf(solid ? "green" : p.tone);
+function Features({ plan }) {
+  const features = plan.features || [];
+  const copy = [plan.name, ...features].join(" ").toLowerCase();
+  const showSports = plan.sports?.some(s => !copy.includes(s === "jackpots" ? "jackpot" : s));
+  const items = showSports ? [plan.sports.map(s => s[0].toUpperCase() + s.slice(1)).join(" + "), ...features] : features;
   return (
-    <Reveal delay={i * 0.08} className="h-full">
-      <motion.div whileHover={{ y: -8 }} transition={{ duration: 0.35 }} data-testid={`plan-card-${p.id}`}
-        className={`relative h-full flex flex-col rounded-[14px] px-6 pt-7 pb-6 ${solid ? "bg-gradient-to-b from-[#0b1a10] to-[#07100b] border-2 border-[var(--green)] shadow-[0_0_50px_-15px_rgba(46,219,75,.55)]" : "panel"}`}>
-        {p.badge && <span className="absolute -top-3 left-1/2 -translate-x-1/2 bg-[var(--green-deep)] text-black text-[11px] font-bold px-4 py-1 [clip-path:polygon(8%_0,92%_0,100%_100%,0_100%)]">{p.badge}</span>}
-        <div className="flex justify-center"><SportBadge kind={p.icon} tone={solid ? "green" : p.tone} size={64} /></div>
-        <h3 className="font-display text-2xl font-bold text-center mt-4 leading-tight">{p.title}<span className="block" style={{ color: t.c }}>{p.subTitle || "Predictions"}</span></h3>
-        <p className="text-center text-sm text-zinc-300 mt-1">{p.sub}</p>
-        <div className="border-t border-white/10 my-5" />
-        <div className="text-center whitespace-nowrap"><span className="text-lg font-semibold">KSh </span><span className="font-display text-[44px] font-bold" style={{ color: t.c }}>{p.price}</span><span className="ml-1 text-sm" style={{ color: t.c }}>{p.per}</span></div>
-        {p.save && <div className="flex justify-center mt-2"><span className="text-sm text-green bg-[var(--green)]/15 rounded px-3 py-1">{p.save}</span></div>}
-        <ul className="mt-6 space-y-2.5 flex-1">
-          {p.features.map((f) => <li key={f} className="flex items-center gap-3 text-sm text-zinc-200"><span className="w-[18px] h-[18px] rounded-full flex items-center justify-center shrink-0" style={{ border: `1.5px solid ${t.c}` }}><Check size={11} color={t.c} strokeWidth={3} /></span>{f}</li>)}
-        </ul>
-        <button type="button" onClick={() => onPick(p)} data-testid={`plan-cta-${p.id}`} className={`mt-7 rounded-md py-3 flex items-center justify-center gap-3 text-[15px] transition-[gap,background-color,transform] duration-300 hover:gap-5 ${solid ? "btn-green" : "hover:bg-white/5"}`} style={solid ? {} : { color: t.c, border: `1px solid ${t.c}` }}>
-          Get Started <ArrowRight size={18} />
-        </button>
-      </motion.div>
-    </Reveal>
+    <ul className="flex flex-col gap-y-2 text-sm text-zinc-200 lg:text-[15px]">
+      {items.map((feature, i) => {
+        const analysis = /^(advanced )?ai (insights & )?deep analysis$|^in-depth game analysis$/i.test(feature.trim());
+        const confidence = feature === "90%+ AI Confidence-Filtered Picks";
+        const emphasized = confidence || feature === "Daily Predictions & Performance Tracking";
+        const Icon = analysis || confidence ? Sparkles : Check;
+        return (
+          <li key={i} className="flex items-start gap-2.5">
+            <Icon size={16} strokeWidth={2.5} className="text-green shrink-0 mt-0.5" aria-hidden />
+            <div>
+              <span className={emphasized ? "font-bold text-white" : analysis ? "font-semibold" : ""}>{feature}</span>
+              {confidence && <span className="block text-xs text-zinc-400 mt-0.5">AI scoring unavailable. Picks use FootyStats estimates.</span>}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
-};
+}
+
+function PlanCard({ plan, onPick, split }) {
+  const art = plan.sports?.length === 1 ? artwork[plan.sports[0]] : IMG.hero;
+  return (
+    <article data-testid={`plan-card-${plan.id}`}
+      className={`relative grid grid-rows-[auto_1fr] rounded-2xl border bg-[#0e1411] transition-colors [overflow-wrap:anywhere] ${split ? "sm:max-[899px]:grid-cols-2 sm:max-[899px]:grid-rows-1" : ""} ${plan.badge ? "border-[var(--green)]" : "border-white/[0.12] hover:border-white/30"}`}>
+      {plan.badge && <span className="absolute z-10 left-5 top-0 -translate-y-1/2 max-w-[85%] rounded-md bg-[var(--green)] px-2.5 py-1 font-bold text-[11px] tracking-wider uppercase text-black">{plan.badge}</span>}
+      <div className={`relative isolate bg-[#080d0b] overflow-hidden rounded-t-2xl p-5 lg:p-6 ${split ? "sm:max-[899px]:rounded-r-none sm:max-[899px]:rounded-l-2xl" : ""}`}>
+        <img src={art} alt="" className={`absolute -z-10 right-0 top-0 w-[54%] max-w-[230px] h-full [mask-image:linear-gradient(to_right,transparent,black_42%)] ${art === IMG.trophy ? "object-contain bg-black" : "object-cover"}`} />
+        <h2 className="font-display text-xl lg:text-[22px] font-bold tracking-tight leading-tight max-w-[75%] text-balance min-[900px]:min-h-[2.5em]">{plan.name}</h2>
+        <div className="mt-3 lg:mt-5 font-display font-bold text-[36px] lg:text-[42px] tracking-tight leading-none tabular-nums">
+          <span className="text-base font-semibold text-zinc-300 tracking-normal">KSh </span>{plan.price.toLocaleString("en-KE")}
+        </div>
+        <div className="mt-2 flex gap-1.5 items-center text-sm text-zinc-300">
+          <Clock size={14} aria-hidden />{duration(plan.days)} of access
+        </div>
+      </div>
+      <div className={`flex flex-col border-t border-white/[0.08] p-5 lg:p-6 ${split ? "sm:max-[899px]:border-l sm:max-[899px]:border-t-0" : ""}`}>
+        <Features plan={plan} />
+        {plan.save && <p className="text-sm text-green mt-2">{plan.save}</p>}
+        <div className="mt-auto pt-5 lg:pt-7">
+          <button type="button" onClick={() => onPick(plan)} data-testid={`plan-cta-${plan.id}`}
+            className="btn-green w-full rounded-lg py-3 flex items-center justify-center gap-2 text-[15px]">
+            Choose plan<span className="sr-only"> {plan.name}</span><ArrowRight size={17} aria-hidden />
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+const questions = [
+  ["What does AI Deep Analysis cover?", "Every paid plan includes match or ticket analysis. Open an unlocked selection and choose AI Deep Analysis to review the evidence and risks. When AI is unavailable, you’ll see a statistical breakdown."],
+  ["What does all-access include?", "An all-access plan covers football, basketball and jackpots for the full period shown on the plan."],
+  ["When does my access start?", "Your access starts when we confirm your payment. If you buy the same plan again while it’s active, the extra days start when your current access ends."],
+  ["Where can I check a pending payment?", "Open Payment history in your account and select Check payment. Check the status before making another payment."],
+];
+
+function PlanQuestions() {
+  return (
+    <section className="mt-10 lg:mt-14 mx-auto max-w-3xl">
+      <h2 className="font-display font-bold text-2xl tracking-tight mb-4">Frequently asked questions</h2>
+      {questions.map(([question, answer]) => (
+        <details key={question} className="group border-t border-white/10 last:border-b">
+          <summary className="flex items-center justify-between cursor-pointer gap-4 py-4 font-semibold [&::-webkit-details-marker]:hidden">
+            {question}<ChevronDown className="shrink-0 text-zinc-400 group-open:rotate-180" size={18} aria-hidden />
+          </summary>
+          <p className="pb-5 text-zinc-300 leading-relaxed">{answer}</p>
+        </details>
+      ))}
+    </section>
+  );
+}
 
 export default function PricingPage() {
   const [tab, setTab] = useState("daily");
-  const [picked, setPicked] = useState(null);
   const { data: pk, loading, error, reload } = useApi("/packages", []);
-  const { signedIn, me, error: accountError, reload: reloadAccount } = useMe();
+  const { error: accountError, reload: reloadAccount } = useMe();
   const go = useNavigate();
-  const [recovery, setRecovery] = useState(() => new URLSearchParams(window.location.search).get("check"));
-  const { data: history, loading: checking } = useApi(recovery && me ? "/me/payments" : null, []);
-  useEffect(() => {
-    const payment = history.find(p => p.id === recovery);
-    const plan = pk?.find?.(p => p.id === payment?.package_id);
-    if (recovery && me && plan && payment) {
-      localStorage.setItem("oa-payment:" + me.user_id + ":" + plan.id, payment.id);
-      setPicked(plan);
-      setRecovery(null);
-    }
-  }, [me, pk, recovery, history]);
-  const PLANS = (Array.isArray(pk) ? pk : []).map(toCard);
-  const pickPlan = (p) => (p.price === 0 ? go(signedIn ? "/predictions" : "/sign-up") : signedIn && me ? setPicked(p) : go("/sign-in"));
-  const plans = PLANS.filter((p) => p.group === tab);
+  const location = useLocation();
+  const packages = Array.isArray(pk) ? pk : [];
+  const plans = packages.filter(p => p.price > 0 && isAllAccess(p) === (tab === "all"));
+  const pickPlan = plan => go(checkoutPath(location, "plan:" + plan.id));
+  const columns = plans.length === 1 ? "max-w-md" : plans.length === 2 ? "max-w-4xl sm:grid-cols-2" : "min-[900px]:grid-cols-3";
+
   return (
-    <div data-testid="pricing-page" className="pb-6 md:pb-24">
-      <section className="relative overflow-hidden grain">
-        <motion.img initial={{ x: -60, opacity: 0 }} animate={{ x: 0, opacity: 0.85 }} transition={{ duration: 1.4 }} src={IMG.footballer} alt="" className="hidden md:block absolute left-0 top-0 w-[30%] max-w-[440px] img-vignette" />
-        <motion.img initial={{ x: 60, opacity: 0 }} animate={{ x: 0, opacity: 0.85 }} transition={{ duration: 1.4 }} src={IMG.basketballer} alt="" className="hidden md:block absolute right-0 top-0 w-[30%] max-w-[440px] img-vignette" />
-        <img src={IMG.footballer} alt="" className="md:hidden absolute inset-0 w-full h-full object-cover opacity-25" />
-        <div className="relative max-w-[1480px] mx-auto px-4 pt-10 sm:pt-14 pb-6 sm:pb-10 text-center">
-          <h1 className="font-display font-black text-[36px] sm:text-6xl lg:text-7xl tracking-tight leading-none overflow-hidden">
-            <motion.span className="inline-block" initial={{ y: "100%" }} animate={{ y: 0 }} transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}>PRICING <span className="text-green">PLANS</span></motion.span>
+    <div data-testid="pricing-page" className="bg-[radial-gradient(ellipse_55%_320px_at_50%_0%,rgba(46,219,75,0.07),transparent)]">
+      <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-10">
+        <header className="pt-7 md:pt-12 pb-6 md:pb-8 text-center">
+          <h1 className="font-display font-extrabold text-[32px] sm:text-5xl lg:text-[56px] leading-tight tracking-tight">
+            Choose your <span className="text-green">plan</span>
           </h1>
-          <p className="text-zinc-200 mt-4 sm:mt-5 text-[15px] sm:text-lg max-w-xl mx-auto">Compare included sports, prices and access periods. Purchases are one-time payments.</p>
-          <div className="inline-flex panel !rounded-full p-1 mt-8 relative" data-testid="pricing-toggle">
-            {[["daily", "Daily Plans"], ["all", "All-Access Plans"]].map(([k, l]) => (
-              <button key={k} onClick={() => setTab(k)} data-testid={`pricing-tab-${k}`} className={`relative px-5 sm:px-10 py-3 rounded-full text-sm sm:text-[15px] transition-colors ${tab === k ? "text-black font-semibold" : "text-zinc-200"}`}>
-                {tab === k && <motion.span layoutId="pricing-pill" className="absolute inset-0 bg-[var(--green)] rounded-full" transition={{ type: "spring", stiffness: 300, damping: 28 }} />}
-                <span className="relative">{l}</span>
+          <p className="mt-2 md:mt-3 text-zinc-300 text-sm sm:text-base">
+            <ShieldCheck size={17} className="inline-block mr-1.5 text-green align-text-bottom" aria-hidden />
+            Pay once with PayHero. <span className="whitespace-nowrap">No automatic renewal.</span>
+          </p>
+          <div className="grid grid-cols-2 p-1 rounded-xl border border-white/[0.13] bg-[#101713] max-w-[344px] mt-5 md:mt-7 mx-auto" data-testid="pricing-toggle" role="group" aria-label="Plan type">
+            {[["daily", "Daily plans"], ["all", "All access"]].map(([key, label]) => (
+              <button key={key} type="button" onClick={() => setTab(key)} data-testid={`pricing-tab-${key}`}
+                aria-pressed={tab === key} aria-controls="plans"
+                className={`py-3 rounded-lg text-sm font-bold transition-colors ${tab === key ? "bg-[var(--green)] text-black" : "text-zinc-300 hover:text-white"}`}>
+                {label}
               </button>
             ))}
           </div>
-          <div className="mt-4 text-zinc-300 text-sm flex items-center justify-center gap-2"><ShieldCheck size={16} className="text-green" />M-Pesa • No automatic renewal</div>
-        </div>
-      </section>
-      <div className="max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-10">
-        <div className={`flex sm:grid gap-4 sm:gap-5 overflow-x-auto sm:overflow-visible no-scrollbar snap-x snap-mandatory -mx-4 px-4 sm:mx-0 sm:px-0 pt-4 pb-2 ${tab === "daily" ? "sm:grid-cols-2 lg:grid-cols-3" : "sm:grid-cols-2 max-w-3xl mx-auto"}`} data-testid="plans-grid">
-          {recovery && !loading && !checking && <p className="text-amber-300">Could not resume this checkout. Check your history before paying again.</p>}
-          {accountError && <button className="text-green" onClick={() => reloadAccount()}>Retry account verification</button>}
-          {error ? <button onClick={reload}>Could not load plans. Retry</button> : loading ? <p>Loading plans…</p> : !plans.length && <p>No plans available in this category.</p>}
-          {plans.map((p, i) => <div key={p.id} className="shrink-0 w-[84%] sm:w-auto snap-center"><PlanCard p={p} i={i} onPick={pickPlan} /></div>)}
-        </div>
-        <p className="sm:hidden text-center text-xs text-zinc-400 mt-2" data-testid="plans-swipe-hint">{plans.length > 1 && "Swipe to explore plans →"}</p>
-        <div className="mt-8"><TrustBar /></div>
-        <div className="mt-6"><CtaBanner /></div>
+        </header>
+
+        {accountError && <button className="block mx-auto mb-4 text-green" onClick={() => reloadAccount()}>Retry account verification</button>}
+        <section id="plans" aria-label={tab === "daily" ? "Daily plans" : "All-access plans"}
+          className={`mx-auto grid gap-5 ${columns}`} data-testid="plans-grid">
+          {error ? <button className="col-span-full text-green py-8" onClick={reload}>Could not load plans. Retry</button>
+            : loading ? <p className="col-span-full text-center text-zinc-300 py-8" role="status">Loading plans…</p>
+            : !plans.length && <p className="col-span-full text-center text-zinc-300 py-8" role="status">No plans available in this category.</p>}
+          {plans.map(plan => <PlanCard key={plan.id} plan={plan} split={plans.length > 2} onPick={pickPlan} />)}
+        </section>
+        <PlanQuestions />
       </div>
-      <PayDialog plan={picked} onClose={() => setPicked(null)} />
     </div>
   );
 }

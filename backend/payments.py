@@ -7,6 +7,7 @@ from clerk_auth import public_origin
 import os
 import re
 from datetime import datetime, timedelta
+from urllib.parse import urlencode
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -30,15 +31,13 @@ def normalize_phone(value: str) -> str:
 
 
 def _auth() -> str:
-    """PayHero Basic auth: a clean username/password pair, or the Basic token (also found inside pasted dashboard text)."""
+    """Never use a lone password as an authorization token."""
     user, pwd = (os.environ.get(k, "").strip() for k in ("PAYHERO_API_USERNAME", "PAYHERO_API_PASSWORD"))
     if user and pwd and not re.search(r"\s", user + pwd):
         return "Basic " + base64.b64encode(f"{user}:{pwd}".encode()).decode()
-    for key in ("PAYHERO_BASIC_TOKEN", "PAYHERO_API_PASSWORD", "PAYHERO_API_USERNAME"):
-        words = [w.strip(".,:;\"'") for w in os.environ.get(key, "").split()]
-        tokens = [w for w in words if len(w) > 40 and re.fullmatch(r"[A-Za-z0-9+/]+=*", w)]
-        if tokens:
-            return f"Basic {max(tokens, key=len)}"
+    token = os.getenv("PAYHERO_BASIC_TOKEN", "").strip().removeprefix("Basic ").strip()
+    if re.fullmatch(r"[A-Za-z0-9+/]+=*", token):
+        return f"Basic {token}"
     raise HTTPException(503, "Payments are not configured yet")
 
 
@@ -56,15 +55,19 @@ async def payhero(method: str, path: str, **kw) -> dict:
         body = {}
     if r.status_code in (401, 403):
         raise HTTPException(503, "Payment provider rejected our credentials")
-    if r.is_error:
-        raise HTTPException(404 if r.status_code == 404 else 502, body.get("error_message") or "Payment provider error")
+    if r.status_code == 404:
+        raise HTTPException(404, "Payment not found")
+    if r.status_code in (400, 422):
+        raise HTTPException(400, "PayHero declined this request. Check the number and try again.")
+    if not r.is_success or not isinstance(body, dict):
+        raise HTTPException(502, "Payment provider error")
     return body
 
 
 async def channel_id() -> int:
     st = await get_settings()
     cid = st.get("payhero_channel_id") or os.environ.get("PAYHERO_CHANNEL_ID")
-    if not cid:
+    if not str(cid).isdigit() or int(cid) <= 0:
         raise HTTPException(503, "Payments are not configured yet")
     return int(cid)
 
@@ -73,37 +76,65 @@ def verified_code(status, price, phone, channel, order=None):
     """Validate the authenticated status response, never the callback payload."""
     code = str(status.get("provider_reference") or status.get("third_party_reference") or "").upper()
     try:
-        valid = (status.get("status", "").upper() == "SUCCESS"
+        valid = (str(status.get("status", "")).upper() == "SUCCESS"
                  and status.get("success") is not False
                  and str(status.get("provider", "")).lower() == "m-pesa"
                  and str(status.get("currency", "KES")).upper() == "KES"
                  and Decimal(str(status["amount"])) == Decimal(price)
-                 and normalize_phone(status["phone_number"]) == normalize_phone(phone)
+                 and normalize_phone(str(status["phone_number"])) == normalize_phone(phone)
                  and str(status.get("channel_id", channel)) == str(channel)
                  and re.fullmatch(r"[A-Z0-9]{8,12}", code))
         if order:
             valid = valid and status.get("reference") == order["reference"] and (
                 not status.get("external_reference") or str(status["external_reference"]) == order["id"])
+            if order.get("checkout_request_id") and status.get("CheckoutRequestID"):
+                valid = valid and order["checkout_request_id"] == status["CheckoutRequestID"]
         else:
             when = datetime.fromisoformat(status["transaction_date"])
             merchant = os.getenv("PAYHERO_MERCHANT")
             valid = valid and timedelta(minutes=-5) <= now() - when <= timedelta(hours=24) and (
                 status.get("channel_id") is not None or (merchant and status.get("merchant") == merchant))
-    except (KeyError, InvalidOperation, ValueError, TypeError):
+    except (KeyError, InvalidOperation, ValueError, TypeError, AttributeError):
         valid = False
     if not valid:
         raise HTTPException(409, "Payment details require review. Check the amount and verified phone.")
     return code
 
 
+def hosted_receipt(payment, status):
+    """Only the authenticated status API can bind a Lipwa receipt to an order."""
+    provider = str(status.get("provider") or "").strip().lower()
+    reference = status.get("reference")
+    code = str(status.get("provider_reference") or status.get("third_party_reference") or "").upper()
+    try:
+        valid = (status.get("success") is True and status.get("status") == "SUCCESS"
+                 and isinstance(reference, str) and reference
+                 and payment["reference"] in (reference, code)
+                 and status.get("external_reference") == payment["id"]
+                 and str(status.get("channel_id", payment["channel"])) == str(payment["channel"])
+                 and str(status.get("account_id", payment["account"])) == payment["account"]
+                 and str(status.get("currency", "KES")).upper() == "KES"
+                 and Decimal(str(status["amount"])) == Decimal(payment["amount"])
+                 and provider in ("m-pesa", "mpesa")
+                 and re.fullmatch(r"[A-Z0-9]{8,12}", code))
+    except (KeyError, InvalidOperation, ValueError, TypeError):
+        valid = False
+    if not valid:
+        raise HTTPException(409, "PayHero could not confirm this payment for your order.")
+    return {"provider": "M-Pesa", "reference": reference, "mpesa_code": code}
+
+
 async def _mark(payment: dict, status: dict):
-    st = (status.get("status") or "").upper()
+    st = str(status.get("status") or "").upper()
     pid = payment["id"]
     if st == "SUCCESS":
         try:
-            code = verified_code(status, payment["amount"], payment["phone"], payment.get("channel"), payment)
+            if payment.get("method") == "hosted":
+                receipt = hosted_receipt(payment, status)
+            else:
+                receipt = {"mpesa_code": verified_code(status, payment["amount"], payment["phone"], payment.get("channel"), payment)}
             await db.payments.update_one({"id": pid, "status": {"$ne": "success"}},
-                {"$set": {"status": "success", "mpesa_code": code, "verified_at": now_iso(), "fulfillment": "pending"},
+                {"$set": {"status": "success", **receipt, "verified_at": now_iso(), "fulfillment": "pending"},
                  "$unset": {"failure": ""}})
         except (DuplicateKeyError, HTTPException):
             await db.payments.update_one({"id": pid, "status": {"$ne": "success"}},
@@ -115,10 +146,13 @@ async def _mark(payment: dict, status: dict):
             {"$set": {"status": "failed", "failure": "Cancelled or failed"}, "$unset": {"open_checkout": ""}})
 
 
-class StkIn(BaseModel):
+class CheckoutIn(BaseModel):
     package_id: str
-    phone: str
     checkout_id: str = Field(default_factory=new_id, pattern=r"^[a-f0-9-]{32,36}$")
+
+
+class StkIn(CheckoutIn):
+    phone: str
 
     @field_validator("phone")
     @classmethod
@@ -139,6 +173,10 @@ class CodeIn(BaseModel):
         return v
 
 
+class ReferenceIn(BaseModel):
+    reference: str = Field(pattern=r"^[a-zA-Z0-9_-]{6,100}$")
+
+
 async def _package(pid: str) -> dict:
     pkg = await db.packages.find_one({"id": pid, "active": True}, {"_id": 0})
     if not pkg or int(pkg["price"]) <= 0 or pkg["days"] < 1 or not pkg["sports"]:
@@ -146,27 +184,105 @@ async def _package(pid: str) -> dict:
     return pkg
 
 
-@router.get("/payments/methods")
-async def methods():
-    """Payment options for the checkout: STK push plus the account's channel details for manual payment."""
-    out: dict = {"stk": False, "manual": None}
-    try:
-        cid = await channel_id()
-        cache_key = "channels:" + str(cid)
-        cached = await db.api_cache.find_one({"key": cache_key, "expires": {"$gt": now()}})
-        if cached:
-            return cached["payload"]
-        body = await payhero("GET", "/api/v2/payment_channels", params={"is_active": "true"})
-    except HTTPException:
-        return out
+def lipwa_handle():
+    handle = os.getenv("PAYHERO_LIPWA_HANDLE", "").strip()
+    return handle if re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", handle) and not handle.isdigit() else None
 
+
+def hosted_link(order):
+    handle = lipwa_handle()
+    if not handle or not order["account"] or order["account"] != os.getenv("PAYHERO_ACCOUNT_ID"):
+        raise HTTPException(503, "PayHero hosted checkout is unavailable")
+    query = urlencode({"amount": order["amount"], "reference": order["id"], "channel_id": order["channel"]})
+    return f"https://lipwa.link/{handle}?{query}"
+
+
+async def active_channel():
+    cid = await channel_id()
+    account = os.getenv("PAYHERO_ACCOUNT_ID", "").strip()
+    cache_key = f"payhero:active:{account}:{cid}"
+    cached = await db.api_cache.find_one({"key": cache_key, "expires": {"$gt": now()}})
+    if cached:
+        return cached["payload"]
+    body = await payhero("GET", "/api/v2/payment_channels", params={"is_active": "true"})
     for ch in body.get("payment_channels") or []:
-        if int(ch.get("id", 0)) == cid:
-            out["stk"] = True
-            out["manual"] = {"type": ch.get("channel_type"), "short_code": ch.get("short_code"),
-                             "account_number": ch.get("account_number"), "name": ch.get("description")}
-    await db.api_cache.update_one({"key": cache_key}, {"$set": {"payload": out, "expires": now() + timedelta(minutes=5)}}, upsert=True)
-    return out
+        if (str(ch.get("id")) == str(cid) and ch.get("is_active") is True
+                and (not account or str(ch.get("account_id")) == account)
+                and ch.get("channel_type") in ("bank", "till", "paybill")):
+            channel = {"id": cid, "type": ch["channel_type"], "short_code": ch.get("short_code"),
+                       "account_number": ch.get("account_number")}
+            await db.api_cache.update_one({"key": cache_key}, {"$set": {
+                "payload": channel, "expires": now() + timedelta(minutes=5)}}, upsert=True)
+            return channel
+    raise HTTPException(503, "No active PayHero channel is configured")
+
+
+@router.get("/payments/methods")
+async def methods(member: dict = Depends(current_member)):
+    channel = await active_channel()
+    # Manual instructions require a verified payer and a merchant match when
+    # PayHero omits the channel from its transaction-status response.
+    manual = None
+    try:
+        normalize_phone(member.get("phone"))
+        manual = {"type": channel["type"]}
+        if os.getenv("PAYHERO_MERCHANT") and channel["short_code"]:
+            manual.update(short_code=channel["short_code"], account_number=channel["account_number"])
+    except ValueError:
+        pass
+    return {"stk": True, "manual": manual, "hosted": bool(lipwa_handle() and os.getenv("PAYHERO_ACCOUNT_ID"))}
+
+
+@router.post("/payments/hosted", dependencies=[Depends(rate_limit("hosted", 5, 60))])
+async def hosted(body: CheckoutIn, member: dict = Depends(current_member)):
+    pkg = await _package(body.package_id)
+    channel = await active_channel()
+    pay = {"id": new_id(), "user_id": member["user_id"], "phone": member.get("phone"),
+           "package_id": pkg["id"], "package": pkg["name"], "plan": snapshot(pkg),
+           "amount": int(pkg["price"]), "account": os.getenv("PAYHERO_ACCOUNT_ID"),
+           "channel": channel["id"], "method": "hosted", "status": "queued",
+           "checkout_id": body.checkout_id, "created_at": now_iso(),
+           "open_checkout": member["user_id"] + ":" + pkg["id"]}
+    url = hosted_link(pay)
+    try:
+        await db.payments.insert_one(pay.copy())
+    except DuplicateKeyError:
+        old = await db.payments.find_one({"user_id": member["user_id"], "checkout_id": body.checkout_id})
+        if not old:
+            old = await db.payments.find_one({"open_checkout": pay["open_checkout"]})
+        if not old or old["package_id"] != pkg["id"] or old["method"] != "hosted":
+            raise HTTPException(409, "Check your existing checkout in payment history.")
+        pay = old
+        url = hosted_link(pay) if pay["status"] == "queued" else None
+    return {"id": pay["id"], "status": pay["status"], "url": url}
+
+
+async def confirm_hosted(pay, reference):
+    status = await payhero("GET", "/api/v2/transaction-status", params={"reference": reference})
+    candidate = {**pay, "reference": reference}
+    hosted_receipt(candidate, status)
+    await _mark(candidate, status)
+
+
+@router.post("/payments/{pid}/confirm", dependencies=[Depends(rate_limit("confirm", 5, 60))])
+async def confirm(pid: str, body: ReferenceIn, member: dict = Depends(current_member)):
+    pay = await db.payments.find_one({"id": pid, "user_id": member["user_id"], "method": "hosted"})
+    if not pay:
+        raise HTTPException(404, "Checkout not found")
+    if pay["status"] != "success":
+        await confirm_hosted(pay, body.reference)
+    return await payment_status(pid, member)
+
+
+@router.post("/payments/{pid}/leave")
+async def leave_hosted(pid: str, member: dict = Depends(current_member)):
+    # Leaving a hosted link never cancels a transfer with PayHero. A late
+    # verified receipt must still be able to activate this order.
+    await db.payments.update_one({"id": pid, "user_id": member["user_id"], "method": "hosted",
+                                  "status": {"$in": ["queued", "review"]}, "reference": None},
+                                 {"$set": {"status": "failed", "failure": "Checkout closed"},
+                                  "$unset": {"open_checkout": ""}})
+    return await payment_status(pid, member)
 
 
 @router.post("/payments/stk", dependencies=[Depends(rate_limit("stk", 4, 60))])
@@ -175,10 +291,10 @@ async def stk(body: StkIn, request: Request, member: dict = Depends(current_memb
     if not await hit(f"stk-phone:{body.phone}", 5, 3600):
         raise HTTPException(429, "Too many payment attempts for this number. Try again later.")
     pid = new_id()
-    origin = public_origin()
-    cid = await channel_id()
-    if not os.getenv("CALLBACK_SECRET"):
-        raise HTTPException(503, "Payments unavailable")
+    cid = (await active_channel())["id"]
+    callback_url = None
+    if os.getenv("PUBLIC_ORIGIN") and os.getenv("CALLBACK_SECRET"):
+        callback_url = f"{public_origin()}/api/pay/payhero/{os.environ['CALLBACK_SECRET']}"
     pay = {"id": pid, "user_id": member["user_id"], "phone": body.phone, "package_id": pkg["id"], "package": pkg["name"],
            "open_checkout": member["user_id"] + ":" + pkg["id"],
            "checkout_id": body.checkout_id, "plan": snapshot(pkg), "channel": cid,
@@ -189,14 +305,18 @@ async def stk(body: StkIn, request: Request, member: dict = Depends(current_memb
         old = await db.payments.find_one({"user_id": member["user_id"], "checkout_id": body.checkout_id})
         if not old:
             old = await db.payments.find_one({"open_checkout": pay["open_checkout"], "user_id": member["user_id"]})
-        if not old or old["package_id"] != pkg["id"] or old["phone"] != body.phone:
+        if not old or old["method"] != "stk" or old["package_id"] != pkg["id"] or old["phone"] != body.phone:
             raise HTTPException(409, "Checkout does not match")
         return {"id": old["id"], "status": old["status"]}
     try:
         res = await payhero("POST", "/api/v2/payments", json={
             "amount": int(pkg["price"]), "phone_number": body.phone, "channel_id": cid, "provider": "m-pesa",
             "external_reference": pid, "customer_name": member.get("name") or "Odds Arena member",
-            "callback_url": f"{origin}/api/pay/payhero/{os.environ['CALLBACK_SECRET']}"})
+            **({"callback_url": callback_url} if callback_url else {})})
+        if res.get("success") is False or res.get("status") == "FAILED":
+            raise HTTPException(400, "PayHero could not start the payment. Check the number and try again.")
+        if not isinstance(res.get("reference"), str) or not res["reference"].strip():
+            raise HTTPException(502, "Missing payment reference")
     except HTTPException as exc:
         # An ambiguous timeout must not initiate a second charge.
         if exc.status_code in (502, 504):
@@ -223,17 +343,23 @@ async def verify_code(body: CodeIn, member: dict = Depends(current_member)):
     if (status.get("status") or "").upper() != "SUCCESS":
         raise HTTPException(400, "That payment is not successful")
     cid = await channel_id()
-    code = verified_code(status, pkg["price"], member.get("phone"), cid)
-    original = await db.payments.find_one({"id": str(status.get("external_reference")), "method": "stk"})
-    if original and code == body.code and original["user_id"] == member["user_id"] and original["package_id"] == pkg["id"]:
-        if not status.get("reference") or (original.get("reference") and original["reference"] != status["reference"]):
-            raise HTTPException(409, "Provider reference mismatch")
-        original["reference"] = status["reference"]
-        await db.payments.update_one({"id": original["id"], "reference": None}, {"$set": {"reference": original["reference"]}})
+    original = await db.payments.find_one({"id": str(status.get("external_reference")), "method": {"$in": ["stk", "hosted"]}})
+    if original and original["user_id"] == member["user_id"] and original["package_id"] == pkg["id"]:
+        if original["method"] == "hosted":
+            original["reference"] = body.code
+            hosted_receipt(original, status)
+        else:
+            if not status.get("reference") or (original.get("reference") and original["reference"] != status["reference"]):
+                raise HTTPException(409, "Provider reference mismatch")
+            original["reference"] = status["reference"]
+            if verified_code(status, original["amount"], original["phone"], original["channel"], original) != body.code:
+                raise HTTPException(409, "Receipt mismatch")
+            await db.payments.update_one({"id": original["id"], "reference": None}, {"$set": {"reference": original["reference"]}})
         await _mark(original, status)
         if await db.subscriptions.find_one({"payment_id": original["id"]}):
             return {"status": "success"}
         raise HTTPException(409, "Payment needs review")
+    code = verified_code(status, pkg["price"], member.get("phone"), cid)
     if code != body.code or status.get("CheckoutRequestID") or await db.payments.find_one(
             {"$or": [{"id": str(status.get("external_reference"))}, {"reference": str(status.get("reference"))}]}):
         raise HTTPException(409, "Use the original checkout for this payment")
@@ -268,7 +394,10 @@ async def payment_status(pid: str, member: dict = Depends(current_member)):
     if p["status"] == "success" and not p.get("activated"):
         if not await activate(p):
             p["status"] = "review"
-    return {k: p.get(k) for k in ("id", "status", "package", "amount", "mpesa_code", "failure", "created_at")}
+    out = {k: p.get(k) for k in ("id", "method", "status", "package", "amount", "mpesa_code", "failure", "created_at")}
+    if p.get("method") == "hosted" and p["status"] == "queued" and lipwa_handle():
+        out["url"] = hosted_link(p)
+    return out
 
 
 @router.post("/pay/payhero/{secret}")
@@ -276,15 +405,22 @@ async def callback(secret: str, request: Request):
     if not os.getenv("CALLBACK_SECRET") or not hmac.compare_digest(secret.encode(), os.environ["CALLBACK_SECRET"].encode()):
         raise HTTPException(404)
     body = await request.json()
-    if not isinstance(body, dict) or not isinstance(body.get("response"), dict):
+    if not isinstance(body, dict):
         raise HTTPException(400, "Invalid event")
-    resp = body["response"]
-    ref = resp.get("User_Reference") or resp.get("ExternalReference")
+    resp = body.get("response") or {}
+    if not isinstance(resp, dict):
+        raise HTTPException(400, "Invalid event")
+    ref = resp.get("User_Reference") or resp.get("ExternalReference") or body.get("user_reference")
     if not isinstance(ref, str):
         raise HTTPException(400, "Invalid reference")
     pay = await db.payments.find_one({"id": ref}, {"_id": 0}) if ref else None
     await db.webhook_events.insert_one({"provider": "payhero", "payment_id": ref, "status": str(body.get("status"))[:40], "at": now()})
     if not pay or pay["status"] == "success":
+        return {"received": True}
+    if pay.get("method") == "hosted":
+        reference = resp.get("Transaction_Reference") or body.get("reference")
+        if isinstance(reference, str) and re.fullmatch(r"[a-zA-Z0-9_-]{6,100}", reference):
+            await confirm_hosted(pay, reference)
         return {"received": True}
     lookup = pay.get("reference")
     if not lookup:

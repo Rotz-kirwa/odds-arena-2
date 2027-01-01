@@ -1,42 +1,128 @@
-import { SignIn } from "@clerk/react";
-import { motion } from "framer-motion";
-import { ShieldCheck, LineChart, Wallet } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useSignIn } from "@clerk/react";
+import { ArrowRight, Mail, ShieldCheck } from "lucide-react";
 import { AdminLogo } from "./Shell";
 import { useStaff } from "./lib/session";
-import { Btn } from "./ui";
+import { api } from "./lib/api";
+import { Btn, Field, Input } from "./ui";
 
-const POINTS = [[LineChart, "Publish and grade football, basketball and jackpot tips"], [Wallet, "Track PayHero payments and premium members"], [ShieldCheck, "Staff-only: every action is recorded in the activity log"]];
+export const SignInScreen = () => {
+  const { signIn } = useSignIn();
+  const [email, setEmail] = useState("");
+  const [sentTo, setSentTo] = useState("");
+  const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [wait, setWait] = useState(0);
 
-export const SignInScreen = () => (
-  <div className="oa-admin grid lg:grid-cols-2 min-h-screen" data-testid="admin-sign-in">
-    <div className="relative hidden lg:flex flex-col justify-between p-12 border-r border-white/10 a-grid-bg overflow-hidden">
-      <div className="absolute -left-32 top-1/3 w-[520px] h-[520px] rounded-full bg-[rgba(46,219,75,0.12)] blur-[120px]" />
-      <div className="relative"><AdminLogo /></div>
-      <motion.div className="relative" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>
-        <h1 className="font-display font-black uppercase text-5xl xl:text-6xl leading-[0.95] tracking-tight">Run the<br /><span className="text-[var(--a-green)]">Arena.</span></h1>
-        <div className="mt-10 space-y-4">{POINTS.map(([I, t]) => <div key={t} className="flex items-center gap-3 text-zinc-200"><span className="w-9 h-9 rounded-xl grid place-items-center bg-[rgba(46,219,75,0.12)] text-[var(--a-green)]"><I size={18} /></span>{t}</div>)}</div>
-      </motion.div>
-      <p className="relative text-xs text-zinc-400">Odds Arena staff area</p>
-    </div>
-    <div className="flex flex-col items-center justify-center p-6 sm:p-10">
-      <div className="lg:hidden mb-8"><AdminLogo /></div>
-      <h2 className="font-display text-2xl font-bold mb-1">Staff sign-in</h2>
-      <p className="text-sm text-zinc-400 mb-6 text-center">Use the email or phone linked to your admin account.</p>
-      <SignIn routing="hash" withSignUp={false} forceRedirectUrl="/admin" appearance={{ elements: { footerAction: { display: "none" } } }} />
-    </div>
-  </div>
-);
+  useEffect(() => {
+    if (!wait) return;
+    const timer = setTimeout(() => setWait(wait - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [wait]);
+
+  const send = async () => {
+    if (busy || !signIn || (sentTo && wait)) return;
+    const address = email.trim().toLowerCase();
+    setBusy(true);
+    setError("");
+    try {
+      const { data } = await api.post("/admin/auth/check", { email: address });
+      if (!data?.allowed) throw new Error();
+      const attempt = await signIn.emailCode.sendCode({ emailAddress: address });
+      if (attempt.error) throw attempt.error;
+      setSentTo(address);
+      setCode("");
+      setWait(60);
+    } catch (e) {
+      const status = e.response?.status || e.status;
+      if (status === 403) setError("Use an authorized admin email address.");
+      else if (status === 429) setError("Please wait before requesting another code.");
+      else setError("We couldn’t send a code. Try again in a moment.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const verify = async () => {
+    if (busy || !signIn || code.length !== 6) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await signIn.emailCode.verifyCode({ code });
+      if (result.error) {
+        setError("That code is invalid or expired. Check your inbox or request a new code.");
+        return;
+      }
+      if (signIn.status !== "complete") {
+        setError("Clerk requires additional verification. Contact your administrator.");
+        return;
+      }
+      const session = await signIn.finalize({ navigate: () => {} });
+      if (session.error) throw session.error;
+    } catch {
+      setError("Couldn’t finish signing in. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const Icon = sentTo ? Mail : ShieldCheck;
+  return (
+    <main className="oa-admin a-grid-bg min-h-screen grid place-items-center p-4" data-testid="admin-sign-in">
+      <div className="w-full max-w-md min-w-0">
+        <div className="flex justify-center mb-8"><AdminLogo /></div>
+        <section className="a-panel p-6 sm:p-9" aria-labelledby="admin-title">
+          <span className="grid place-items-center w-12 h-12 rounded-xl bg-green-400/10 text-[var(--a-green)]"><Icon size={25} /></span>
+          <h1 id="admin-title" className="font-display font-bold text-2xl mt-5">{sentTo ? "Check your email" : "Admin sign-in"}</h1>
+          <p className="text-sm text-zinc-400 mt-2 break-words" aria-live="polite">
+            {sentTo ? <>Enter the six-digit code sent to <strong className="text-zinc-100">{sentTo}</strong>.</> :
+              "Enter your admin email to receive a one-time sign-in code."}
+          </p>
+          <form className="mt-6 space-y-5" onSubmit={(e) => { e.preventDefault(); if (sentTo) verify(); else send(); }}>
+            {sentTo ? (
+              <Field label="Verification code">
+                <Input key="code" name="code" autoFocus autoComplete="one-time-code" inputMode="numeric"
+                  pattern="[0-9]{6}" maxLength={6} required value={code} disabled={busy}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+                  placeholder="000000" className="text-center mono !text-xl tracking-[0.32em] !py-3" />
+              </Field>
+            ) : (
+              <Field label="Admin email">
+                <Input key="email" type="email" name="email" autoComplete="email" autoCapitalize="none" required
+                  placeholder="you@example.com" value={email} maxLength={254} disabled={busy}
+                  onChange={(e) => setEmail(e.target.value)} className="!text-base !py-3" />
+              </Field>
+            )}
+            {error && <p className="text-sm text-red-300" role="alert">{error}</p>}
+            <Btn type="submit" className="w-full !py-3" disabled={!signIn || busy || (sentTo ? code.length !== 6 : !email.trim())}>
+              {busy ? "Please wait…" : sentTo ? "Verify and sign in" : "Send code"} <ArrowRight size={17} />
+            </Btn>
+          </form>
+          {sentTo && <div className="flex items-center justify-between mt-5 text-sm gap-3 flex-wrap">
+            <button type="button" className="text-zinc-300" disabled={busy} onClick={async () => {
+              await signIn.reset();
+              setSentTo(""); setCode(""); setError("");
+            }}>Change email</button>
+            <button type="button" className="text-[var(--a-green)] disabled:text-zinc-400" disabled={busy || wait > 0}
+              onClick={send}>{wait ? `Resend in ${wait}s` : "Resend code"}</button>
+          </div>}
+        </section>
+      </div>
+    </main>
+  );
+};
 
 export const Denied = () => {
-  const { me, signOut } = useStaff();
+  const { signOut } = useStaff();
   return (
-    <div className="oa-admin min-h-screen grid place-items-center p-6" data-testid="admin-denied">
+    <main className="oa-admin min-h-screen grid place-items-center p-6" data-testid="admin-denied">
       <div className="a-panel p-8 max-w-md text-center">
         <div className="flex justify-center"><AdminLogo /></div>
-        <h2 className="font-display text-xl font-bold mt-6">No admin access</h2>
-        <p className="text-sm text-zinc-300 mt-2">{me?.email || me?.phone || "This account"} is signed in but isn't staff. Ask an admin to give you the editor or admin role.</p>
-        <Btn tone="ghost" className="mt-6" onClick={signOut} data-testid="admin-denied-sign-out">Sign out</Btn>
+        <h1 className="font-display text-xl font-bold mt-6">Admin sign-in required</h1>
+        <p className="text-sm text-zinc-300 mt-2">Sign out and request a code using an authorized admin email.</p>
+        <Btn className="mt-6" onClick={signOut} data-testid="admin-denied-sign-out">Sign out</Btn>
       </div>
-    </div>
+    </main>
   );
 };

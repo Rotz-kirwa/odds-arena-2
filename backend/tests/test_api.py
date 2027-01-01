@@ -16,6 +16,9 @@ class TestPublic:
         data = r.json()
         assert isinstance(data, list) and len(data) > 0
         assert all("name" in p and "price" in p and "_id" not in p for p in data)
+        prices = {p["slug"]: p["price"] for p in data}
+        assert prices["daily-jackpot"] == 30
+        assert "free" not in prices
 
     def test_announcements(self, api_client):
         r = api_client.get(f"{BASE}/api/announcements")
@@ -81,7 +84,9 @@ class TestAdminFlow:
     def test_settings_read(self, api_client, admin_headers):
         r = api_client.get(f"{BASE}/api/admin/settings", headers=admin_headers)
         assert r.status_code == 200
-        assert "free_daily_count" in r.json()
+        assert r.json()["free_daily_count"] == 0
+        assert api_client.patch(f"{BASE}/api/admin/settings", headers=admin_headers,
+                                json={"free_daily_count": 1}).status_code == 422
 
     def test_list_packages_admin(self, api_client, admin_headers):
         r = api_client.get(f"{BASE}/api/admin/packages", headers=admin_headers)

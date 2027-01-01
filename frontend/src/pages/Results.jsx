@@ -1,17 +1,19 @@
+import BasketballTicket from "../components/BasketballTicket";
 import { Ticket } from "./Jackpots";
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import { useApi, dayLabel } from "../lib/api";
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { CheckCircle2, XCircle, TrendingUp } from "lucide-react";
-import { Reveal, TeamBadge, Flag, ConfidenceRing, SectionEyebrow } from "../components/Bits";
+import { LeagueBadge, Reveal, Matchup, ConfidenceRing, SectionEyebrow } from "../components/Bits";
 import { StreakBadge } from "../components/StreakBadge";
 
-const FILTERS = [["all", "All"], ["won", "Won"], ["lost", "Lost"], ["football", "Football"], ["basketball", "Basketball"], ["jackpots", "Jackpots"]];
+const FILTERS = [["all", "All"], ["won", "Won"], ["lost", "Lost"], ["football", "Football"], ["basketball", "Basketball"], ["jackpots", "Jackpots"], ["basketball-jackpots", "Basketball jackpots"]];
 
 export default function ResultsPage() {
-  const [f, setF] = useState("all");
+  const [params, setParams] = useSearchParams();
+  const f = FILTERS.find(([id]) => id === params.get("filter"))?.[0] || "all";
   const [skip, setSkip] = useState(0);
   const { data, loading, error, reload } = useApi(`/results?filter=${f}&skip=${skip}&limit=25`, { items: [] });
   const { data: s, error: statsError, reload: retryStats } = useApi("/stats", null);
@@ -55,9 +57,9 @@ export default function ResultsPage() {
         </Reveal>
       </div>
 
-      <div className="flex gap-2 mt-10 overflow-x-auto no-scrollbar" data-testid="results-filters">
+      <div className="flex flex-wrap gap-2 mt-10" data-testid="results-filters">
         {FILTERS.map(([k, l]) => (
-          <button key={k} onClick={() => { setF(k); setSkip(0); }} data-testid={`results-filter-${k}`} className={`relative px-5 py-2.5 rounded-full text-sm shrink-0 transition-colors ${f === k ? "text-black font-semibold" : "panel !rounded-full text-zinc-200 hover:text-white"}`}>
+          <button key={k} onClick={() => { setParams(k === "all" ? {} : { filter: k }); setSkip(0); }} data-testid={`results-filter-${k}`} className={`relative px-5 py-2.5 rounded-full text-sm shrink-0 transition-colors ${f === k ? "text-black font-semibold" : "panel !rounded-full text-zinc-200 hover:text-white"}`}>
             {f === k && <motion.span layoutId="res-pill" className="absolute inset-0 rounded-full bg-[var(--green)]" />}<span className="relative">{l}</span>
           </button>
         ))}
@@ -65,22 +67,23 @@ export default function ResultsPage() {
 
       <div className="panel mt-5 overflow-hidden" data-testid="results-table">
         {loading ? <div className="p-6" role="status">Loading results…</div> : error ? <button onClick={reload} className="p-6">Could not load results. Retry</button> : <>
-        {f !== "jackpots" && <div className="hidden md:grid grid-cols-[80px_160px_1fr_110px_90px_80px_110px] gap-3 px-5 py-4 text-xs tracking-[0.12em] text-zinc-400 border-b border-white/10">
+        {!f.endsWith("jackpots") && <div className="hidden lg:grid grid-cols-[56px_150px_1fr_85px_55px_50px_95px] gap-3 px-5 py-4 text-xs tracking-[0.12em] text-zinc-400 border-b border-white/10">
           <span>DATE</span><span>LEAGUE</span><span className="text-center">MATCH</span><span className="text-center">FINAL</span><span className="text-center">PICK</span><span className="text-center">ODDS</span><span className="text-center">STATUS</span>
         </div>}
-        {list.map((r, i) => f === "jackpots" ? <Ticket key={r.id} jp={r} /> : (
+        {list.map((r, i) => f === "basketball-jackpots" ? <BasketballTicket key={r.date} ticket={r} archive /> : f === "jackpots" ? <Ticket key={r.id} jp={r} /> : (
           <Link to={`/match/${r.id}`} key={r.id} className="block hover:bg-white/[0.025]">
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: Math.min(i, 15) * 0.03 }} data-testid={`result-row-${r.id}`}
-            className="grid grid-cols-[1fr_auto] md:grid-cols-[56px_1fr_2fr_60px_55px_50px_95px] items-center gap-3 px-4 md:px-5 py-4 border-b border-white/[0.06] last:border-0 text-sm">
-            <span className="hidden md:block text-zinc-400">{dayLabel(r.kickoff)}</span>
-            <span className="flex items-center gap-2">{r.league}<span className="md:hidden text-zinc-400">· {dayLabel(r.kickoff)}</span></span>
-            <span className="col-span-2 md:col-span-1 row-start-2 md:row-start-auto flex items-center gap-2 md:justify-center"><TeamBadge name={r.home} size={24} />{r.home}<span className="text-zinc-400">vs</span>{r.away}<span className="md:hidden text-green ml-auto">{r.pick} · {r.odds ?? "—"}</span></span>
-            <span className="hidden md:block text-center font-display font-bold">{r.ft}</span>
-            <span className="hidden md:block text-center text-green font-bold">{r.pick}</span>
-            <span className="hidden md:block text-center">{r.odds ? Number(r.odds).toFixed(2) : "—"}</span>
-            <span className={`justify-self-end md:justify-self-center inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${r.result === "won" ? "bg-[var(--green)]/15 text-green" : "bg-red-500/15 text-red-400"}`}>
-              {r.result === "won" ? <CheckCircle2 size={14} /> : <XCircle size={14} />}{r.result === "won" ? "Won" : "Lost"}<span className="md:hidden font-normal text-zinc-300">· {r.ft}</span>
+            className="grid grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[56px_150px_1fr_85px_55px_50px_95px] items-center gap-3 px-4 lg:px-5 py-4 border-b border-white/[0.06] last:border-0 text-sm">
+            <span className="hidden lg:block text-zinc-400">{dayLabel(r.kickoff)}</span>
+            <span className="flex items-center gap-2"><LeagueBadge logo={r.league_logo} size={26} /><span>{r.league}<span className="lg:hidden text-zinc-400"> · {dayLabel(r.kickoff)}</span></span></span>
+            <Matchup match={r} size={28} className="col-span-2 lg:col-span-1 row-start-2 lg:row-start-auto font-semibold" />
+            <span className="hidden lg:block text-center font-display font-bold">{r.ft}</span>
+            <span className="hidden lg:block text-center text-green font-bold">{r.pick}</span>
+            <span className="hidden lg:block text-center">{r.odds ? Number(r.odds).toFixed(2) : "—"}</span>
+            <span className={`justify-self-end lg:justify-self-center inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${r.result === "won" ? "bg-[var(--green)]/15 text-green" : "bg-red-500/15 text-red-400"}`}>
+              {r.result === "won" ? <CheckCircle2 size={14} /> : <XCircle size={14} />}{r.result === "won" ? "Won" : "Lost"}<span className="lg:hidden font-normal text-zinc-300">· {r.ft}</span>
             </span>
+            <span className="col-span-2 lg:hidden text-center text-xs text-zinc-300">Pick <strong className="text-green">{r.pick}</strong>{r.odds && ` · Odds ${Number(r.odds).toFixed(2)}`}</span>
           </motion.div>
           </Link>
         ))}

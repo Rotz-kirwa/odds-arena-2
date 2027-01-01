@@ -5,17 +5,17 @@ import { LayoutDashboard, ListChecks, Trophy, Users, Wallet, Package, Megaphone,
 import { useStaff } from "./lib/session";
 
 export const NAV = [
-  ["", "Overview", LayoutDashboard, "editor"], ["predictions", "Predictions", ListChecks, "editor"], ["jackpots", "Jackpots", Trophy, "editor"],
-  ["content", "Content", Megaphone, "editor"], ["users", "Users", Users, "admin"], ["payments", "Payments", Wallet, "admin"],
-  ["packages", "Packages", Package, "admin"], ["system", "System", Settings, "admin"],
+  ["", "Overview", LayoutDashboard], ["predictions", "Predictions", ListChecks], ["jackpots", "Jackpots", Trophy],
+  ["content", "Content", Megaphone], ["users", "Users", Users], ["payments", "Payments", Wallet],
+  ["packages", "Packages", Package], ["system", "System", Settings],
 ];
 const SITE_URL = process.env.REACT_APP_ADMIN_SITE_URL || "/";
 
 export const AdminLogo = ({ small }) => (
   <div className="flex items-center gap-2.5" data-testid="admin-logo">
-    <svg width={small ? 30 : 34} height={small ? 30 : 34} viewBox="0 0 40 40" aria-hidden><circle cx="20" cy="20" r="17" fill="none" stroke="#2edb4b" strokeWidth="3.5" /><path d="M12 20.5l5.5 5.5L29 14" fill="none" stroke="#2edb4b" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+    <img src="/brand/crest.svg" alt="" width={small ? 34 : 40} height={small ? 34 : 40} />
     <div className="leading-none">
-      <div className="font-display font-black text-[17px] tracking-tight">Odds <span className="text-[var(--a-green)]">Arena</span></div>
+      <img src="/brand/wordmark.svg" alt="Odds Arena" width="116" height="13" />
       <div className="text-[9px] font-semibold tracking-[0.32em] text-zinc-400 mt-1">CONTROL ROOM</div>
     </div>
   </div>

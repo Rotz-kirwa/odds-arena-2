@@ -60,6 +60,7 @@ chainlit.md
 
 # Deployment
 .vercel
+.clerk/
 
 # Data and databases
 agenthub/agents/youtube/db
@@ -98,3 +99,6 @@ backend/backups/
 .ruff_cache/
 .pytest_cache/
 *.oa
+
+# Standalone dashboard has its own Git repository
+/admin/

@@ -1,0 +1,70 @@
+.jackpot-provider--sportpesa {
+  --brand: #1149ac;
+  --surface: #0a2252;
+  --accent: #79d3ff;
+}
+.jackpot-provider--betika {
+  --brand: #fed800;
+  --surface: #25357f;
+  --accent: #fed800;
+}
+.jackpot-provider--mozzart {
+  --brand: #132848;
+  --surface: #111e32;
+  --accent: #f6b221;
+}
+
+.jackpot-provider {
+  display: grid;
+  grid-template-columns: clamp(110px, 37%, 156px) minmax(0, 1fr) 18px;
+  align-items: center;
+  gap: 10px;
+  min-height: 78px;
+  padding-right: 12px;
+  border-radius: 14px;
+  overflow: hidden;
+  color: var(--accent);
+  background: linear-gradient(110deg, var(--surface) 35%, #090f19);
+  box-shadow: inset 0 0 0 1px #ffffff1c;
+}
+.jackpot-provider:hover, .jackpot-provider:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.jackpot-provider__brand {
+  position: relative;
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  isolation: isolate;
+  padding: 0 24px 0 12px;
+}
+.jackpot-provider__brand::before {
+  content: "";
+  position: absolute;
+  inset: 0 10px 0 -18px;
+  z-index: -1;
+  transform: skewX(-12deg);
+  background: linear-gradient(120deg, #ffffff14, transparent 70%), var(--brand);
+  border-right: 3px solid var(--accent);
+  box-shadow: 5px 0 0 #ffffff18;
+}
+.jackpot-provider__brand img { width: 100%; }
+.jackpot-provider--sportpesa img { filter: brightness(0) invert(1); }
+.jackpot-provider--betika img { max-width: 98px; }
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  .jackpot-provider {
+    grid-template-columns: minmax(0, 1fr) 18px;
+    grid-template-rows: 52px 1fr;
+    gap: 0;
+    padding-right: 0;
+  }
+  .jackpot-provider__brand {
+    grid-column: 1 / -1;
+    width: 150px;
+  }
+  .jackpot-provider__brand img { max-height: 32px; object-fit: contain; }
+  .jackpot-provider > div { padding-left: 14px; }
+  .jackpot-provider > svg { justify-self: end; margin-right: 10px; }
+}

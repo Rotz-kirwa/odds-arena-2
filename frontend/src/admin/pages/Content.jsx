@@ -21,7 +21,7 @@ const Editor = ({ kind, item, onDone }) => {
       {!isAnn && <Field label="Excerpt"><Input value={f.excerpt} onChange={(e) => setF({ ...f, excerpt: e.target.value })} data-testid="ce-excerpt" /></Field>}
       <Field label={isAnn ? "Message" : "Article"}><Textarea rows={isAnn ? 3 : 12} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} data-testid="ce-body" /></Field>
       {!isAnn && <Field label="Cover image URL (optional)"><Input value={f.cover} onChange={(e) => setF({ ...f, cover: e.target.value })} data-testid="ce-cover" /></Field>}
-      <label className="flex items-center gap-3 text-sm a-panel p-3 cursor-pointer"><input type="checkbox" className="accent-[#2edb4b] w-4 h-4" checked={!!f[live]} onChange={(e) => setF({ ...f, [live]: e.target.checked })} data-testid="ce-live" />{isAnn ? "Show this banner on the site" : "Publish on the blog"}</label>
+      <label className="flex items-center gap-3 text-sm a-panel p-3 cursor-pointer"><input type="checkbox" className="accent-[#2edb4b] w-4 h-4" checked={!!f[live]} onChange={(e) => setF({ ...f, [live]: e.target.checked })} data-testid="ce-live" />{isAnn ? "Show this banner on the site" : "Publish on the News page"}</label>
       <div className="flex gap-2"><Btn disabled={busy} data-testid="ce-save">Save</Btn><Btn type="button" tone="ghost" onClick={onDone}>Cancel</Btn></div>
     </form>
   );
@@ -52,10 +52,10 @@ export default function ContentAdmin() {
   const open = (kind, item) => setEdit({ kind, item });
   return (
     <div data-testid="admin-content">
-      <PageHead eyebrow="Website" title="Content" sub="Banners shown across the site, and the articles on the blog." />
+      <PageHead eyebrow="Website" title="Content" sub="Manage site banners and news articles." />
       <div className="grid lg:grid-cols-2 gap-4 sm:gap-5">
         <List kind="announcements" title="Site announcements" icon={Megaphone} onEdit={open} tick={tick} />
-        <List kind="posts" title="Blog articles" icon={FileText} onEdit={open} tick={tick} />
+        <List kind="posts" title="News articles" icon={FileText} onEdit={open} tick={tick} />
       </div>
       <Sheet open={!!edit} title={edit?.item?.id ? "Edit" : edit?.kind === "posts" ? "New article" : "New announcement"} onClose={() => setEdit(null)} testid="content-sheet">
         {edit && <Editor key={edit.item.id || edit.kind} kind={edit.kind} item={edit.item} onDone={() => { setEdit(null); setTick((t) => t + 1); }} />}

@@ -1,13 +1,24 @@
-# PostgreSQL and Vercel
+# Vercel frontend, Render API and PostgreSQL
 
-## Preview from GitHub
+## Deployment plan
 
-Use the repository root for the Vercel project. The root `vercel.json` defines two [Vercel services](https://vercel.com/docs/services/routing). FastAPI handles `/api` and `/api/*`. React handles other paths, including direct visits to `/admin/users`. Leave the frontend API URL overrides unset for same-origin requests.
+Vercel builds and serves the React app. A [Vercel rewrite](https://vercel.com/docs/rewrites) forwards `/api` and its subpaths to the FastAPI web service on Render. This includes the admin API, Clerk relay, payment callbacks and cron requests. Browser clients use the site's own origin. The backend and optional worker share a PostgreSQL database. Neither Blueprint provisions a database.
 
-1. Confirm the project, branch and deployment environment before connecting Git. Connecting a production branch can trigger an immediate release. Keep the migration branch separate from the production branch. A fresh project may require a first Production deployment before accepting previews.
-2. Set a dedicated Preview `DATABASE_URL` and a fresh Preview `PREDICTION_ENC_KEY` in the project. Use a pooled PostgreSQL URL for HTTP traffic. Verify the environment scopes in Vercel. Keep real customer data, production credentials and backups out of previews. See [configuration](README.md#configuration) for optional services.
-3. For an empty preview, startup initializes PostgreSQL and seeds the default packages. For an import, complete the offline procedure below **before starting either service** against that schema.
-4. Check that `/api/ready` returns HTTP 200 and `{"ready":true}`, `/api/packages` returns JSON, and both pricing tabs show the corresponding plans. An unknown API path must return JSON with status 404. Refresh a nested admin URL and verify staff sign-in with a test Clerk instance. Database readiness does not check the worker or payment provider.
+**Release controls.** Connecting a Git branch to Vercel or pushing to a connected branch can start a deployment. Both [Render Blueprints](https://render.com/docs/blueprint-spec) disable automatic code deployments. Creating or syncing a Blueprint can still launch services. Review the target environment before doing either.
+
+### Render web service
+
+1. Choose a dedicated PostgreSQL database for the environment. The web service initializes an empty schema and seeds default packages at startup. For an import, complete the offline procedure below **before starting either service** against that schema.
+2. Use `render.yaml` at the repository root. It runs Python 3.12 from `backend/`, installs `requirements.txt`, binds Uvicorn to Render's `PORT` and checks `/api/ready`. The [free instance](https://render.com/docs/free) can sleep when idle. Use an always-on instance for time-sensitive callbacks.
+3. Set `DATABASE_URL`, `PREDICTION_ENC_KEY` and `PUBLIC_ORIGIN` in Render. The public origin is the stable HTTPS **frontend** address without a path. Use a fresh Fernet key for a new test environment and the original key for imported predictions. Secret values configured on Vercel do not automatically reach Render.
+4. Keep `RUN_WORKER=0` on this web service. For staff access, configure the Clerk test instance, expected issuer and bootstrap admin email. Use `CORS_ORIGINS` for additional explicit frontend origins. See [configuration](README.md#configuration) for PayHero, FootyStats, SMS and optional integrations. Keep production credentials out of previews.
+
+### Vercel frontend
+
+1. Use the repository root, Node 22 and the **Other** framework preset. Remove old service and build overrides. [Dynamic project configuration](https://vercel.com/docs/project-configuration/vercel-ts) in `vercel.mjs` installs and builds under `frontend/` and publishes `frontend/build`.
+2. Set `RENDER_API_ORIGIN` in each target environment to its Render web service HTTPS URL without `/api`, for example `https://your-service.onrender.com`. Leave `REACT_APP_BACKEND_URL` and `REACT_APP_ADMIN_API_URL` unset. The build fails if the origin is missing or the client overrides conflict with the proxy. Keep backend credentials on Render.
+3. After an authorized release, check `/api/ready` on both hosts for HTTP 200 and `{"ready":true}`. Check that `/api/packages` returns JSON and both pricing tabs show the matching plans. An unknown API path must return JSON with status 404. Verify that `/admin/users` returns to the homepage on the public site. On the standalone admin host, refresh `/users` and verify staff sign-in with test credentials.
+4. Before enabling payments, confirm the provider can reach the callback under `PUBLIC_ORIGIN` without a deployment login. Check log redaction and trusted proxy settings on both hosts. Readiness alone does not check authentication, background work or provider connectivity.
 
 ## Offline MongoDB import
 
@@ -27,9 +38,9 @@ Use the matching original prediction key when serving migrated ciphertext. Keep 
 
 ## Background work
 
-Run `python backend/worker.py` as a persistent process outside Vercel with the same database, schema, prediction key and application configuration as its API. Supply a separate `BACKUP_KEY` and a durable private `BACKUP_DIR`. Keep the worker off in previews unless using isolated provider test accounts. Vercel queues work in PostgreSQL and reads backup inventory from there. A queued request can sit pending until a worker runs.
+The optional `render-worker.yaml` defines a **paid** background worker and persistent disk. Review costs before creating it. It runs `python worker.py` from `backend/`. Supply the same database, schema, prediction key, frontend origin and provider settings as the API, plus a separate `BACKUP_KEY`. The disk stores encrypted backups at `/var/data/backups`. The web service reads backup inventory from PostgreSQL. Without a worker, queued jobs and backup requests remain pending.
 
-Set `RUN_SCHEDULER=1` on the standalone worker to schedule these jobs in Africa/Nairobi time. The scheduler checks every 30 seconds and enqueues the most recent due slot for each job on startup. The database deduplicates scheduled slots across restarts and multiple workers.
+The worker consumes pending jobs as soon as it starts. The Blueprint sets `RUN_SCHEDULER=0` until the environment is ready. Set it to `1` on the worker to schedule these jobs in Africa/Nairobi time. The scheduler checks every 30 seconds and enqueues the most recent due slot for each job on startup. The database deduplicates scheduled slots across restarts and multiple workers.
 
 | Job | Schedule |
 |---|---|

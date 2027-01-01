@@ -46,7 +46,7 @@ export default function PackagesAdmin() {
               <div className="flex items-center justify-between gap-2"><span className="font-display font-bold text-lg">{p.name}</span><Badge>{p.active ? "live" : "hidden"}</Badge></div>
               {p.badge && <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--a-gold)] mt-1">{p.badge}</span>}
               <div className="font-display text-3xl font-black mono mt-3">{p.price ? ksh(p.price) : "Free"}</div>
-              <div className="text-xs text-zinc-400 mt-1">{p.days ? `${p.days} day${p.days > 1 ? "s" : ""}` : "No expiry"} · {p.sports.length ? p.sports.join(", ") : "free picks only"}</div>
+              <div className="text-xs text-zinc-400 mt-1">{p.days ? `${p.days} day${p.days > 1 ? "s" : ""}` : "No expiry"} · {p.sports.length ? p.sports.join(", ") : "No sports included"}</div>
               <ul className="mt-4 space-y-1.5 text-sm text-zinc-300 flex-1">{(p.features || []).slice(0, 4).map((x) => <li key={x} className="flex gap-2"><Check size={15} className="text-[var(--a-green)] shrink-0 mt-0.5" />{x}</li>)}</ul>
               <Btn tone="ghost" className="mt-5" onClick={() => setEdit(p)} data-testid={`edit-package-${p.id}`}>Edit</Btn>
             </div>

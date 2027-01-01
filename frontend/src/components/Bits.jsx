@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { motion } from "framer-motion";
 import { TEAM_COLORS } from "../data/mock";
 
@@ -14,7 +15,22 @@ export const Reveal = ({ children, delay = 0, y = 28, className = "", ...rest })
   </motion.div>
 );
 
-export const TeamBadge = ({ name, size = 30 }) => {
+export function LeagueBadge({ logo, size = 30 }) {
+  const [failed, setFailed] = useState(null);
+  if (!logo || logo === failed) return null;
+  return <img src={logo} width={size} height={size} alt="" loading="lazy" decoding="async"
+    referrerPolicy="no-referrer" onError={() => setFailed(logo)} data-badge="league"
+    className="shrink-0 rounded-md bg-white object-contain p-0.5" style={{ width: size, height: size }} />;
+}
+
+export const TeamBadge = ({ name, logo, size = 30 }) => {
+  const [failed, setFailed] = useState(null);
+  if (logo && logo !== failed) {
+    return <img src={logo} width={size} height={size} alt="" title={name} loading="lazy" decoding="async"
+      referrerPolicy="no-referrer" onError={() => setFailed(logo)} data-badge="team"
+      className="shrink-0 object-contain drop-shadow-[0_0_1px_rgba(255,255,255,0.65)]"
+      style={{ width: size, height: size }} />;
+  }
   const [bg, fg] = TEAM_COLORS[name] || ["#1d2a23", "#fff"];
   const initials = name.split(" ").map((w) => w[0]).join("").slice(0, 3).toUpperCase();
   return (
@@ -27,6 +43,22 @@ export const TeamBadge = ({ name, size = 30 }) => {
     </span>
   );
 };
+
+export function Matchup({ match, size = 36, className = "" }) {
+  const team = side => (
+    <span className="matchup__team" data-side={side}>
+      <TeamBadge name={match[side]} logo={match[side + "_logo"]} size={size} />
+      <span>{match[side]}</span>
+    </span>
+  );
+  return (
+    <span className={`matchup font-display ${className}`} style={{ "--crest-size": size + "px" }}>
+      {team("home")}
+      <span className="matchup__vs">VS</span>
+      {team("away")}
+    </span>
+  );
+}
 
 const FLAGS = {
   eng: "linear-gradient(#fff,#fff) center/100% 22% no-repeat, linear-gradient(#fff,#fff) center/22% 100% no-repeat, #fff",

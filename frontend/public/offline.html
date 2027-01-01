@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#050807">
+  <link rel="icon" href="/favicon.svg">
+  <title>Offline | Odds Arena</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; background: radial-gradient(ellipse at 50% 30%, #12301f, transparent 55%), #050807; color: white; font: 16px/1.55 system-ui,sans-serif; min-height: 100vh; min-height: 100svh; display: grid; place-items: center }
+    main { padding: 30px 22px; max-width: 410px; text-align: center }
+    img { display: block; margin: 0 auto 16px }
+    h1 { margin: 40px 0 8px; font-size: 30px; letter-spacing: -.04em }
+    p { margin: 0 0 26px; color: #b4c3ba }
+    button { font: inherit; font-weight: 750; background: #38ed53; padding: 12px 34px; border: 0; border-radius: 10px; cursor: pointer; color: #07140b }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="/brand/crest.svg" width="90" height="90" alt="">
+    <img src="/brand/wordmark.svg" width="176" height="20" alt="Odds Arena">
+    <h1>You’re offline</h1>
+    <p>Match predictions and results need a connection. This page will reopen when you’re back online.</p>
+    <button type="button">Try again</button>
+  </main>
+  <script>
+    function retry() { location.reload(); }
+    document.querySelector("button").addEventListener("click", retry);
+    window.addEventListener("online", retry, { once: true });
+  </script>
+</body>
+</html>

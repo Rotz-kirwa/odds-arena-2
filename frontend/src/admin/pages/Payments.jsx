@@ -16,8 +16,8 @@ export default function PaymentsAdmin() {
     { key: "phone", label: "Phone", render: (p) => <span className="mono">{p.phone || "—"}</span> },
     { key: "package", label: "Package", render: (p) => p.package },
     { key: "amount", label: "Amount", render: (p) => <span className="mono font-semibold">{ksh(p.amount)}</span> },
-    { key: "method", label: "Method", render: (p) => (p.method === "stk" ? "M-Pesa prompt" : "Paid, then code") },
-    { key: "code", label: "M-Pesa code", render: (p) => <span className="mono">{p.mpesa_code || "—"}</span> },
+    { key: "method", label: "Method", render: (p) => p.method === "hosted" ? p.provider || "PayHero checkout" : p.method === "stk" ? "M-Pesa prompt" : "M-Pesa receipt" },
+    { key: "code", label: "Receipt", render: (p) => <span className="mono break-all">{p.mpesa_code || p.reference || "—"}</span> },
     { key: "access", label: "Access", render: p => p.status === "success" ? <Badge>{p.fulfillment || (p.activated ? "granted" : "pending")}</Badge> : "—" },
     { key: "status", label: "Status", hideMobile: true, render: (p) => <div><Badge>{p.status}</Badge>{p.failure && <div className="text-xs text-zinc-400 mt-1">{p.failure}</div>}</div> },
   ];
@@ -35,7 +35,7 @@ export default function PaymentsAdmin() {
         <div className="grid grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr] gap-2 mb-4">
           <div className="relative col-span-2 lg:col-span-1"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" /><Input placeholder="Phone, M-Pesa code or reference" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} className="!pl-9" data-testid="pay-search" /></div>
           <Select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })} options={[["", "Any status"], "success", "queued", "review", "failed"]} data-testid="pay-status-filter" />
-          <Select value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })} options={[["", "Any method"], ["stk", "M-Pesa prompt"], ["manual_code", "Paid, then code"]]} data-testid="pay-method-filter" />
+          <Select value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })} options={[["", "Any method"], ["stk", "M-Pesa prompt"], ["manual_code", "M-Pesa receipt"], ["hosted", "PayHero checkout"]]} data-testid="pay-method-filter" />
         </div>
         <div className="grid gap-3 sm:grid-cols-2 mb-4">
           {["start","end"].map(k => <label key={k} className="text-xs text-zinc-300">{k === "start" ? "From" : "Through"} (Nairobi)

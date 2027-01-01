@@ -44,6 +44,8 @@ def test_early_callback_and_duplicate_checkout(api_client, monkeypatch, isolated
     seen = []
 
     async def provider(method, path, **kw):
+        if path.endswith("/payment_channels"):
+            return {"payment_channels": [{"id": 8, "is_active": True, "account_id": 42, "channel_type": "bank"}]}
         if method == "POST":
             seen.append(kw["json"])
             pid = kw["json"]["external_reference"]

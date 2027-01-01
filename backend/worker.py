@@ -5,6 +5,7 @@ import os
 from datetime import timedelta
 
 from server import JOBS, TZ, db, enqueue, migrate, now, worker
+import subscriber_sms
 
 # Nairobi time, as in .emergent/crons.yml. Each period is anchored to
 # midnight plus its offset. Resume only the latest slot after downtime.
@@ -50,6 +51,8 @@ async def main():
         async with asyncio.TaskGroup() as tasks:
             if os.getenv("RUN_SCHEDULER") == "1":
                 tasks.create_task(scheduler())
+            if subscriber_sms.enabled():
+                tasks.create_task(subscriber_sms.run())
             tasks.create_task(worker(JOBS))
     finally:
         await db.close()

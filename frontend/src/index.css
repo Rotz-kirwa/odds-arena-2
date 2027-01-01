@@ -33,7 +33,7 @@
 
 @layer base {
   * { @apply border-border; }
-  html { background: #050807; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+  html { position: relative; background: #050807; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
   button, a { touch-action: manipulation; }
   input, select, textarea { font-size: 16px; }
   body {
@@ -54,6 +54,56 @@ html.lenis, html.lenis body { height: auto; }
   background: linear-gradient(180deg, rgba(18, 24, 21, 0.92), rgba(10, 14, 12, 0.92));
   border: 1px solid rgba(120, 160, 135, 0.13);
   border-radius: 14px;
+}
+/* The same fixture can appear in a full-width list or a narrow sidebar. */
+.matchup {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  min-width: 0;
+  line-height: 1.25;
+}
+.matchup__team {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.matchup__vs {
+  display: grid;
+  place-items: center;
+  min-height: var(--crest-size);
+  color: #a1afa8;
+  font-size: 12px;
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: .04em;
+}
+@container (min-width: 430px) {
+  .matchup__team {
+    flex-direction: row;
+    gap: 12px;
+    align-self: center;
+    text-align: left;
+  }
+  .matchup__team[data-side="home"] {
+    flex-direction: row-reverse;
+    text-align: right;
+  }
+  .matchup__vs { padding-inline: 6px; align-self: center; }
+}
+@keyframes unlock-picks-slide {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(-7px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .unlock-picks > span { animation: unlock-picks-slide 2.4s ease-in-out infinite; }
+  .unlock-picks:is(:hover, :focus-visible, :active) > span { animation-play-state: paused; }
 }
 .glass {
   background: rgba(8, 14, 11, 0.62);
@@ -93,6 +143,20 @@ html.lenis, html.lenis body { height: auto; }
 }
 .glow-dot { box-shadow: 0 0 10px var(--green); }
 .no-scrollbar::-webkit-scrollbar { display: none; }
+
+@keyframes trust-scroll {
+  to { transform: translateX(-100%); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .trust-strip {
+    mask-image: linear-gradient(to right, transparent, black 16px, black calc(100% - 16px), transparent);
+  }
+  .trust-strip > ul { animation: trust-scroll 34s linear infinite; }
+  .trust-strip[data-paused="true"] > ul, .trust-strip:active > ul { animation-play-state: paused; }
+}
+@media (hover: hover) {
+  .trust-strip:hover > ul { animation-play-state: paused; }
+}
 .bg-\[var\(--green\)\]\/10 { background-color: rgba(46, 219, 75, .10); }
 .bg-\[var\(--green\)\]\/12 { background-color: rgba(46, 219, 75, .12); }
 .bg-\[var\(--green\)\]\/15 { background-color: rgba(46, 219, 75, .15); }
@@ -131,6 +195,8 @@ html.lenis, html.lenis body { height: auto; }
 .oa-chip[aria-pressed=true], .oa-date[aria-pressed=true] { color: var(--green); border-color: #2edb4b66; background: #2edb4b14; }
 .oa-chip:hover, .oa-date:hover { border-color: var(--green); }
 :focus-visible { outline: 2px solid #54e872 !important; outline-offset: 2px; }
+/* The mobile form shows focus on the whole number field or the active code digit. */
+#mobile-number:focus-visible, #phone-code:focus-visible { outline: none !important; }
 button:disabled { opacity: .55; cursor: default; }
 @media (max-width: 767px) {
   .oa-filter, input, select, textarea { font-size: 16px !important; }

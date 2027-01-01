@@ -31,6 +31,12 @@ function makeDevServerV5Compatible(devServerConfig) {
     ...compatibleConfig.headers,
     "Cross-Origin-Resource-Policy": "same-origin",
   };
+  // Match the hosted /api routing. Only the dev server needs to reach port 8000.
+  compatibleConfig.proxy = [
+    { context: ["/api"], target: "http://127.0.0.1:8000", changeOrigin: true },
+    ...(compatibleConfig.proxy || []),
+  ];
+  compatibleConfig.allowedHosts = "auto";
 
   if (onBeforeSetupMiddleware || setupMiddlewares) {
     compatibleConfig.setupMiddlewares = (middlewares, devServer) => {

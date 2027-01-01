@@ -25,6 +25,18 @@ def test_connection_settings():
         Database("postgresql:///db", "wrong.schema")
 
 
+async def test_pricing_upgrade_preserves_plan_id_and_later_edits(isolated):
+    await isolated.packages.insert_one({"slug": "free", "id": "free", "price": 0, "active": True})
+    await isolated.packages.insert_one({"slug": "daily-jackpot", "id": "daily", "price": 60,
+                                        "active": True, "days": 1, "sports": ["jackpots"]})
+    await server.migrate()
+    assert (await payments._package("daily"))["price"] == 30
+    assert not await isolated.packages.find_one({"id": "free", "active": True})
+    await isolated.packages.update_one({"id": "daily"}, {"$set": {"price": 60}})
+    await server.migrate()
+    assert (await payments._package("daily"))["price"] == 60
+
+
 async def test_migration_is_atomic_and_preserves_ids_and_ciphertext(cluster):
     target = Database(cluster, "migration_" + uuid.uuid4().hex)
     source = Mock()
@@ -136,10 +148,16 @@ async def test_literal_search_and_null(isolated):
     assert await isolated.users.count_documents({"email": None}) == 2
 
 
-def test_public_routing_and_backup_queue(api_client, admin_headers, monkeypatch):
+@pytest.mark.parametrize("host", ["VERCEL", "RENDER"])
+def test_public_routing_and_backup_queue(api_client, admin_headers, monkeypatch, host):
     assert api_client.get("/api").json() == api_client.get("/api/").json()
     assert api_client.get("/api/ready").json() == {"ready": True}
-    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv(host, "1")
+    monkeypatch.setenv("RUN_WORKER", "0" if host == "RENDER" else "1")
     response = api_client.post("/api/admin/backups", headers=admin_headers)
     assert response.json()["accepted"]
     assert api_client.get("/api/admin/backups", headers=admin_headers).json() == []
+    with monkeypatch.context() as worker_env:
+        worker_env.delenv("VERCEL", raising=False)
+        assert asyncio.run(jobs.run_once(server.JOBS))
+    assert len(api_client.get("/api/admin/backups", headers=admin_headers).json()) == 1

@@ -253,6 +253,13 @@ class Table:
             await conn.execute(f"DELETE FROM {self.name} WHERE pk IN "
                                f"(SELECT pk FROM {self.name} WHERE {cond.sql} LIMIT 1 FOR UPDATE)", *cond.args)
 
+    async def delete_many(self, query):
+        if not query:
+            raise ValueError("A deletion filter is required")
+        cond = Filter(query)
+        async with self.db.connection() as conn:
+            await conn.execute(f"DELETE FROM {self.name} WHERE {cond.sql}", *cond.args)
+
 
 class Database:
     def __init__(self, url, schema="oddsarena"):

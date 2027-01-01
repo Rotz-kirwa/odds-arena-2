@@ -5,7 +5,9 @@ import { MotionConfig } from "framer-motion";
 import { Toaster } from "./components/ui/sonner";
 import ClerkAuthProvider from "./components/auth/ClerkAuthProvider";
 import { MeProvider } from "./lib/me";
+import { RememberRoute } from "./lib/routeSession";
 import Layout from "./components/Layout";
+import AuthPage from "./pages/Auth";
 const HomePage = lazy(() => import("./pages/Home"));
 const PredictionsPage = lazy(() => import("./pages/Predictions"));
 const JackpotsPage = lazy(() => import("./pages/Jackpots"));
@@ -13,10 +15,9 @@ const ResultsPage = lazy(() => import("./pages/Results"));
 const PricingPage = lazy(() => import("./pages/Pricing"));
 const AboutPage = lazy(() => import("./pages/About"));
 const BlogPage = lazy(() => import("./pages/Blog"));
-const AuthPage = lazy(() => import("./pages/Auth"));
 const MatchPage = lazy(() => import("./pages/Match"));
 const AccountPage = lazy(() => import("./pages/Account"));
-const AdminApp = lazy(() => import("./admin/AdminApp"));
+const WelcomePage = lazy(() => import("./pages/Welcome"));
 
 const PublicSite = () => (
   <ClerkAuthProvider>
@@ -32,8 +33,11 @@ const PublicSite = () => (
           <Route path="/blog" element={<BlogPage />} />
           <Route path="/match/:id" element={<MatchPage />} />
           <Route path="/account" element={<AccountPage />} />
+          <Route path="/welcome" element={<WelcomePage />} />
         </Route>
         <Route path="/sign-in/*" element={<AuthPage mode="login" />} />
+        <Route path="/forgot-password" element={<AuthPage mode="reset" />} />
+        <Route path="/sign-in-code" element={<AuthPage mode="code" />} />
         <Route path="/sign-up/*" element={<AuthPage mode="join" />} />
         <Route path="*" element={<Navigate to="/" replace />} />
         <Route path="/login" element={<Navigate to="/sign-in" replace />} />
@@ -56,10 +60,8 @@ function App() {
   return (
     <MotionConfig reducedMotion="user">
       <PageBoundary><Suspense fallback={<div className="p-8 text-green" role="status">Loading page…</div>}><BrowserRouter>
-        <Routes>
-          <Route path="/admin/*" element={<AdminApp />} />
-          <Route path="*" element={<PublicSite />} />
-        </Routes>
+        <RememberRoute />
+        <PublicSite />
       </BrowserRouter></Suspense></PageBoundary>
     </MotionConfig>
   );

@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import logging
 import os
 import random
@@ -7,9 +8,11 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import httpx
+import football_espn
 
-from core import db, get_settings, new_id, now, now_iso, seal
-from fixtures import satisfies
+from badges import fixture_badges, footystats_badge
+from core import FOOTBALL_MAX_DAYS, db, get_settings, new_id, now, now_iso, seal
+from fixtures import football_pair, satisfies
 from reporting import metrics
 
 log = logging.getLogger("footystats")
@@ -24,7 +27,7 @@ async def fs_get(path: str, params: dict, cache_ttl: int = 0) -> dict:
     key = os.environ.get("FOOTYSTATS_API_KEY")
     if not key:
         raise FootyError("FOOTYSTATS_API_KEY is not set")
-    ck = f"{path}?{sorted(params.items())}"
+    ck = f"{hashlib.sha256(key.encode()).hexdigest()[:16]}:{path}?{sorted(params.items())}"
     if cache_ttl:
         hit = await db.api_cache.find_one({"key": ck, "expires": {"$gt": now()}}, {"_id": 0})
         if hit:
@@ -37,10 +40,12 @@ async def fs_get(path: str, params: dict, cache_ttl: int = 0) -> dict:
             async with httpx.AsyncClient(base_url=BASE, timeout=20) as c:
                 r = await c.get(path, params={**params, "key": key})
             status = r.status_code
-            body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+            body = r.json()
+            if not isinstance(body, dict) or "data" not in body:
+                raise ValueError("Invalid FootyStats response")
             remaining = (body.get("metadata") or {}).get("request_remaining")
-            ok = r.status_code < 400 and body.get("success") is not False
-            last = body.get("message") or f"HTTP {r.status_code}"
+            ok = r.is_success and body.get("success") is not False
+            last = f"FootyStats request failed (HTTP {r.status_code})"
         except (httpx.HTTPError, ValueError) as e:
             ok, last = False, type(e).__name__
         await db.api_calls.insert_one({"provider": "footystats", "endpoint": path, "status": status, "ok": ok,
@@ -51,20 +56,20 @@ async def fs_get(path: str, params: dict, cache_ttl: int = 0) -> dict:
                 exp = now() + timedelta(seconds=cache_ttl)
                 await db.api_cache.update_one({"key": ck}, {"$set": {"payload": body, "expires": exp}}, upsert=True)
             return body
-        if status in (400, 401, 403, 404):
+        if status in (400, 401, 403, 404, 429):
             break
         await asyncio.sleep(min(30, 2 ** attempt + random.random()))
     raise FootyError(last)
 
 
 async def league_names() -> dict:
-    body = await fs_get("/league-list", {"chosen_leagues_only": "true"}, cache_ttl=86400)
+    body = await fs_get("/league-list", {"chosen_leagues_only": "true"}, cache_ttl=3600)
     out = {}
     for lg in body.get("data") or []:
         name = lg.get("name") or lg.get("league_name")
         for s in lg.get("season") or []:
             if s.get("id"):
-                out[int(s["id"])] = (name, lg.get("country"))
+                out[int(s["id"])] = (name, lg.get("country"), footystats_badge(lg.get("image"), "competitions"))
     return out
 
 
@@ -110,15 +115,58 @@ def candidates(m: dict) -> list:
     return out
 
 
+async def last_ten(team_id: int) -> dict | None:
+    body = await fs_get("/lastx", {"team_id": team_id}, cache_ttl=43200)
+    stamp = now().timestamp()
+    for row in body.get("data") or []:
+        if not isinstance(row, dict) or row.get("id") != team_id or row.get("last_x_match_num") != 10:
+            continue
+        stats = row.get("stats")
+        last = _f(row.get("last_updated_match_timestamp"))
+        if (isinstance(stats, dict) and stats.get("seasonMatchesPlayed_overall") == 10
+                and last and stamp - 120 * 86400 <= last < stamp):
+            return stats
+    return None
+
+
+def form_candidates(home: dict, away: dict) -> list:
+    """Use the mean of the two observed rates, without inventing missing odds."""
+    for stats in (home, away):
+        over15, over25, over35 = (stats.get(f"seasonOver{line}Num_overall") for line in (15, 25, 35))
+        if type(over15) is not int or type(over25) is not int or type(over35) is not int:
+            return []
+        if not (0 <= over35 <= over25 <= over15 <= 10) or not over15:
+            return []
+    fields = [
+        ("O1.5", "Over 1.5 goals", "seasonOver15Num_overall"),
+        ("O2.5", "Over 2.5 goals", "seasonOver25Num_overall"),
+        ("U2.5", "Under 2.5 goals", "seasonOver25Num_overall"),
+        ("U3.5", "Under 3.5 goals", "seasonOver35Num_overall"),
+        ("GG", "Both teams to score: Yes", "seasonBTTS_overall"),
+        ("NG", "Both teams to score: No", "seasonBTTS_overall"),
+    ]
+    out = []
+    for pick, label, field in fields:
+        a, b = home.get(field), away.get(field)
+        if type(a) is not int or type(b) is not int or not (0 <= a <= 10 and 0 <= b <= 10):
+            continue
+        if pick.startswith("U") or pick == "NG":
+            a, b = 10 - a, 10 - b
+        out.append({"pick": pick, "label": label, "probability": (a + b) * 5, "odds": None,
+                    "market": "Both teams to score" if pick in ("GG", "NG") else "Over/Under goals",
+                    "basis": f"FootyStats last 10 matches per team. Home team {a}/10, away team {b}/10."})
+    return out
+
+
 def highlights(m: dict) -> list:
     h = []
-    if _f(m.get("pre_match_home_ppg")) or _f(m.get("pre_match_away_ppg")):
+    if _f(m.get("pre_match_home_ppg")) and _f(m.get("pre_match_away_ppg")):
         h.append(f"Points per game before kick-off: home {m.get('pre_match_home_ppg')} vs away {m.get('pre_match_away_ppg')}")
     for f, lbl in [("btts_potential", "BTTS potential"), ("o25_potential", "Over 2.5 potential"),
                    ("o15_potential", "Over 1.5 potential"), ("avg_potential", "Average goals potential")]:
         if _f(m.get(f)):
             h.append(f"{lbl}: {m.get(f)}{'' if f == 'avg_potential' else '%'}")
-    if _f(m.get("odds_ft_1")):
+    if _f(m.get("odds_ft_1")) and _f(m.get("odds_ft_x") or m.get("odds_ft_X")) and _f(m.get("odds_ft_2")):
         h.append(f"1X2 odds: {m.get('odds_ft_1')} / {m.get('odds_ft_x') or m.get('odds_ft_X')} / {m.get('odds_ft_2')}")
     if _f(m.get("corners_potential")):
         h.append(f"Corners potential: {m.get('corners_potential')}")
@@ -143,18 +191,50 @@ async def fetch_and_generate() -> dict:
         leagues = await league_names()
     except FootyError as e:
         log.warning("league list failed: %s", e)
-    created = skipped = scanned = 0
-    for offset in range(0, int(st["fetch_days_ahead"]) + 1):
-        day = (datetime.now(tz) + timedelta(days=offset)).date().isoformat()
+    created = skipped = scanned = missing = form_count = 0
+    team_form: dict[int, dict | None] = {}
+    form_available = True
+    qualifying = set()
+    start = now().astimezone(tz).date()
+    horizon = min(FOOTBALL_MAX_DAYS, int(st["football_days_ahead"]))
+    # Preserve the original pick if a newly enabled league covers an already published game.
+    supplements = await db.predictions.find({"sport": "football", "source": "espn",
+        "status": "published", "kickoff": {"$gt": now_iso()}}, {"date": 1, "home": 1, "away": 1}).to_list(None)
+    published = {(p["date"], football_pair(p)) for p in supplements}
+    for offset in range(horizon + 1):
+        day = (start + timedelta(days=offset)).isoformat()
+        # Refresh near-term matches hourly. Cache the longer calendar across syncs.
+        ttl = 1800 if offset <= 3 else 21600
         page, max_page = 1, 1
         while page <= max_page:
-            body = await fs_get("/todays-matches", {"date": day, "timezone": st["footystats_timezone"], "page": page}, cache_ttl=1800)
+            body = await fs_get("/todays-matches", {"date": day, "timezone": st["footystats_timezone"], "page": page}, cache_ttl=ttl)
             max_page = int((body.get("pager") or {}).get("max_page") or 1)
             for m in body.get("data") or []:
                 scanned += 1
-                if m.get("status") not in (None, "incomplete") or not m.get("date_unix"):
+                if m.get("status") not in (None, "incomplete") or not m.get("date_unix") or m.get("id") is None:
                     continue
-                cands = [c for c in candidates(m) if c["probability"] >= st["min_probability"]]
+                kick = datetime.fromtimestamp(int(m["date_unix"]), timezone.utc)
+                if kick <= now():
+                    continue
+                markets = candidates(m)
+                use_form = not markets
+                if use_form and form_available:
+                    # Bound extra requests and reuse teams that play again in this window.
+                    teams = (m.get("homeID"), m.get("awayID"))
+                    if all(type(t) is int and t > 0 for t in teams) and teams[0] != teams[1]:
+                        try:
+                            for team in teams:
+                                if team not in team_form and len(team_form) < 60:
+                                    team_form[team] = await last_ten(team)
+                        except FootyError:
+                            form_available = False
+                        home_form, away_form = (team_form.get(t) for t in teams)
+                        if home_form and away_form:
+                            markets = form_candidates(home_form, away_form)
+                if not markets:
+                    missing += 1
+                    continue
+                cands = [c for c in markets if c["probability"] >= st["min_probability"]]
                 if not cands:
                     skipped += 1
                     continue
@@ -163,43 +243,53 @@ async def fetch_and_generate() -> dict:
                     candidate["probability"] = round(candidate["probability"], 1)
                 home = m.get("home_name") or f"Team {m.get('homeID')}"
                 away = m.get("away_name") or f"Team {m.get('awayID')}"
-                lg = leagues.get(int(m.get("competition_id") or 0), (None, None))
-                kick = datetime.fromtimestamp(int(m["date_unix"]), timezone.utc)
+                competition = int(m.get("competition_id") or 0)
+                lg = leagues.get(competition, (m.get("league_name"), m.get("country"), None))
+                logos = fixture_badges(footystats_badge(m.get("home_image"), "teams"),
+                                       footystats_badge(m.get("away_image"), "teams"), lg[2])
                 if kick <= now():
                     continue
+                if use_form:
+                    form_count += 1
+                    analysis = (f"{best['label']} occurred at an average rate of {best['probability']}% "
+                                f"across the two teams’ recent games. {best['basis']} "
+                                "This historical rate does not account for the next opponent or lineup changes.")
+                    evidence = [best["basis"], "Historical frequency, not a guaranteed outcome."]
+                else:
+                    analysis = analysis_text(m, best, home, away)
+                    evidence = highlights(m)
+                qualifying.add(competition)
                 doc = {
                     "id": new_id(), "sport": "football", "source": "footystats", "external_id": str(m["id"]),
-                    "league": lg[0] or "Football", "country": lg[1], "home": home, "away": away,
+                    "league": lg[0] or (f"Competition {competition}" if competition else "Football"),
+                    "country": lg[1], "home": home, "away": away, **logos,
                     "kickoff": kick.isoformat(), "date": kick.astimezone(tz).date().isoformat(),
                     "market": best["market"], "probability": best["probability"], "tier": "premium",
                     "status": "published" if st["auto_publish"] else "draft", "result": "pending",
                     "secret": seal({"pick": best["pick"], "label": best["label"], "odds": best["odds"],
-                                    "basis": best["basis"], "analysis": analysis_text(m, best, home, away),
-                                    "highlights": highlights(m),
+                                    "basis": best["basis"], "analysis": analysis, "highlights": evidence,
+                                    "recent_form": use_form,
                                     "alternatives": sorted((c for c in cands if c is not best), key=lambda c: -c["probability"])[:3]}),
                     "created_at": now_iso(), "updated_at": now_iso(), "created_by": "footystats",
                 }
+                if (doc["date"], football_pair(doc)) in published:
+                    continue
                 res = await db.predictions.update_one({"source": "footystats", "external_id": doc["external_id"]},
                                                       {"$setOnInsert": doc}, upsert=True)
                 if not res.upserted_id:
+                    fields = ["date", "kickoff", "home", "away", "updated_at", *logos]
+                    if lg[0]:
+                        fields.extend(["league", "country"])
                     await db.predictions.update_one({"source": "footystats", "external_id": doc["external_id"],
                         "result": "pending", "staff_edited": {"$ne": True}, "kickoff": {"$gt": now_iso()}},
-                        {"$set": {k: doc[k] for k in ("date", "kickoff", "league", "home", "away", "updated_at")}})
+                        {"$set": {k: doc[k] for k in fields}})
                 created += 1 if res.upserted_id else 0
             page += 1
-        await assign_free_tier(day, st["free_daily_count"])
-    summary = {"scanned": scanned, "created": created, "below_threshold": skipped, "at": now_iso()}
+    summary = {"scanned": scanned, "created": created, "below_threshold": skipped, "at": now_iso(),
+               "days_ahead": horizon, "selected_leagues": len(set(leagues.values())), "qualifying_leagues": len(qualifying),
+               "missing_data": missing, "form_qualified": form_count}
     await db.meta.update_one({"key": "footystats_last_run"}, {"$set": summary}, upsert=True)
     return summary
-
-
-async def assign_free_tier(day: str, count: int):
-    """Top N auto predictions of the day are free; staff edits (tier_locked) are respected."""
-    auto = await db.predictions.find({"sport": "football", "date": day, "source": "footystats", "status": "published", "tier_locked": {"$ne": True}},
-                                     {"_id": 0, "id": 1}).sort("probability", -1).to_list(None)
-    ids = [p["id"] for p in auto]
-    await db.predictions.update_many({"id": {"$in": ids[:count]}}, {"$set": {"tier": "free"}})
-    await db.predictions.update_many({"id": {"$in": ids[count:]}}, {"$set": {"tier": "premium"}})
 
 
 async def settle_footystats(limit: int = 40) -> dict:
@@ -235,3 +325,27 @@ async def settle_footystats(limit: int = 40) -> dict:
                                         {"$set": {"result": result, "metrics": metrics(fields, result), "ft": f"{h} - {a}", "settled_at": now_iso()}})
         settled += 1
     return {"checked": len(pending), "settled": settled}
+
+
+async def refresh_football():
+    """Keep the standalone API populated when there is no scheduled worker."""
+    while True:
+        delay = 3600
+        try:
+            if os.getenv("FOOTYSTATS_API_KEY"):
+                await fetch_and_generate()
+                await settle_footystats()
+        except FootyError as exc:
+            log.warning("Football sync unavailable (%s)", exc)
+            await db.meta.update_one({"key": "footystats_last_error"},
+                                     {"$set": {"at": now_iso(), "error": str(exc)}}, upsert=True)
+            delay = 900
+        except Exception as exc:
+            log.warning("Football sync failed (%s)", type(exc).__name__)
+            delay = 900
+        try:
+            await football_espn.refresh()
+        except Exception:
+            log.exception("ESPN football refresh failed")
+            delay = 900
+        await asyncio.sleep(delay)

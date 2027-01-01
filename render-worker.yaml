@@ -1,0 +1,41 @@
+# Optional paid background service. Apply separately from the web service.
+services:
+  - type: worker
+    name: odds-arena-2-worker
+    runtime: python
+    rootDir: backend
+    plan: starter
+    autoDeployTrigger: "off"
+    buildCommand: python -m pip install -r requirements.txt
+    startCommand: python worker.py
+    disk:
+      name: encrypted-backups
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: PREDICTION_ENC_KEY
+        sync: false
+      - key: CLERK_PUBLISHABLE_KEY
+        sync: false
+      - key: CLERK_SECRET_KEY
+        sync: false
+      - key: ONFON_CLIENT_ID
+        sync: false
+      - key: ONFON_SENDER_ID
+        sync: false
+      - key: ONFON_API_KEY
+        sync: false
+      - key: ONFON_ACCESS_KEY
+        sync: false
+      - key: RUN_SUBSCRIBER_SMS
+        value: "1"
+      - key: PUBLIC_ORIGIN
+        sync: false
+      - key: BACKUP_KEY
+        sync: false
+      - key: BACKUP_DIR
+        value: /var/data/backups
+      - key: RUN_SCHEDULER
+        value: "0"

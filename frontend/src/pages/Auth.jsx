@@ -1,33 +1,57 @@
+import { useContext } from "react";
+import { SignIn } from "@clerk/react";
+import { Link, Navigate, useLocation } from "react-router-dom";
+import { X } from "lucide-react";
 import { useMe } from "../lib/me";
-import { SignIn, SignUp } from "@clerk/react";
-import { Link } from "react-router-dom";
-import { motion } from "framer-motion";
-import { Check } from "lucide-react";
+import CodeAccess from "../components/auth/CodeAccess";
+import PhoneAccess from "../components/auth/PhoneAccess";
+import { AuthAvailable, PhoneAuth } from "../components/auth/ClerkAuthProvider";
+import { authPath, checkoutReturn } from "../lib/checkout";
+import { LOGIN } from "../constants/testIds/auth";
 import { IMG } from "../data/mock";
 import { Logo } from "../components/Logo";
 
 export default function AuthPage({ mode }) {
-  const { unavailable } = useMe();
-  if (unavailable) return <main className="max-w-md mx-auto p-8"><h1 className="text-xl font-bold">Sign-in is unavailable</h1><button className="oa-chip mt-5" onClick={() => window.location.reload()}>Retry</button> <Link to="/predictions" className="text-green">Browse predictions</Link></main>;
+  const { signedIn, loaded } = useMe();
+  const { onfon } = useContext(PhoneAuth);
+  const clerk = useContext(AuthAvailable);
+  const { pathname, search } = useLocation();
+  const checkout = checkoutReturn(search);
   const join = mode === "join";
+  const login = mode === "login";
+  const legacy = clerk && !join && (!login || !/^\/sign-in\/?$/.test(pathname) || new URLSearchParams(search).has("email"));
+
+  if (!loaded) return <div role="status" className="p-6 text-green">Loading account…</div>;
+  if (signedIn) return <Navigate to={checkout || "/account"} replace />;
   return (
-    <div className="min-h-screen bg-[#050807] text-white grid lg:grid-cols-2" data-testid={`${mode}-page`}>
-      <div className="relative hidden lg:block overflow-hidden">
-        <motion.img initial={{ scale: 1.15 }} animate={{ scale: 1 }} transition={{ duration: 2 }} src={join ? IMG.basketballer : IMG.footballer} alt="" className="absolute inset-0 w-full h-full object-cover" />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#050807] via-[#050807]/30 to-[#050807]/60" />
-        <div className="absolute top-8 left-10"><Logo /></div>
-        <div className="absolute bottom-14 left-10 right-10">
-          <h2 className="font-display font-black uppercase text-5xl xl:text-6xl leading-[0.95] tracking-tight">{join ? "Join the" : "Welcome back,"}<span className="block text-green">{join ? "winning side." : "champion."}</span></h2>
-          <div className="flex gap-6 mt-6 text-sm text-zinc-200">{["Published results", "M-Pesa payments", "Fixed-duration plans"].map((t) => <span key={t} className="flex items-center gap-2"><Check size={16} className="text-green" />{t}</span>)}</div>
-        </div>
+    <main className="relative min-h-[100svh] bg-[#050807] text-white lg:grid lg:grid-cols-2" data-testid={`${mode}-page`}>
+      <header className="absolute z-10 inset-x-0 top-0 flex items-center justify-between px-5 pt-5 sm:px-10 sm:pt-8">
+        <Logo compact />
+        <Link to="/" aria-label="Back to home" data-testid="auth-back-home"
+          className="flex items-center justify-center w-10 h-10 bg-black/40 border border-white/20 hover:border-white/60 rounded-full">
+          <X size={19} aria-hidden />
+        </Link>
+      </header>
+
+      <div className={`relative overflow-hidden lg:h-full ${legacy ? "h-20" : "h-[clamp(200px,39svh,365px)]"}`} aria-hidden>
+        <img src={IMG.hero} alt="" className={`absolute bottom-0 w-full h-[91%] lg:h-full object-cover object-[78%_28%] lg:object-[68%_center] ${legacy ? "hidden lg:block" : ""}`} />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#050807] via-transparent to-[#050807]/60" />
+        <div className="hidden lg:block absolute inset-0 bg-gradient-to-l from-[#050807] via-transparent to-transparent" />
       </div>
-      <div className="flex flex-col px-4 sm:px-10 py-6">
-        <div className="lg:hidden"><Logo compact /></div>
-        <div className="flex-1 flex items-center justify-center py-8">
-          {join ? <SignUp routing="path" path="/sign-up" signInUrl="/sign-in" /> : <SignIn routing="path" path="/sign-in" signUpUrl="/sign-up" withSignUp />}
-        </div>
-        <p className="text-center text-xs text-zinc-400">Members sign in with their phone number. <Link to="/" className="text-green" data-testid="auth-back-home">Back to home</Link></p>
+
+      <div className="relative flex flex-col justify-center items-center px-6 sm:px-10 pb-10 lg:py-28">
+        {legacy ? <>
+          {login ? <SignIn routing="path" path="/sign-in" signUpUrl={authPath("/sign-up", checkout)} forceRedirectUrl={checkout} withSignUp={false} />
+            : <CodeAccess checkout={checkout} key={mode} reset={mode === "reset"} />}
+          {login && <div className="flex flex-wrap justify-center gap-x-5 gap-y-2 text-sm font-semibold text-green mt-5">
+            <Link to={authPath("/forgot-password", checkout)} data-testid={LOGIN.forgotPasswordLink}>Forgot password?</Link>
+            <Link to={authPath("/sign-in-code", checkout)}>Sign in with a code</Link>
+          </div>}
+          <Link to={authPath("/sign-in", checkout)} className="text-green text-sm mt-5">Use a mobile number</Link>
+        </> : (
+          <PhoneAccess checkout={checkout} key={mode} join={join} enabled={Boolean(onfon)} existingLogin={clerk} />
+        )}
       </div>
-    </div>
+    </main>
   );
 }

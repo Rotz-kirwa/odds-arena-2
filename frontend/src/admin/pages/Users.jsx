@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Search, Crown } from "lucide-react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { Search, Crown, Trash2 } from "lucide-react";
 import { useApi, fmtDateTime, fmtDate } from "../lib/api";
 import { Badge, Btn, Card, DataList, Empty, Field, Input, PageHead, Pager, Select, Sheet, Skeleton, useAction } from "../ui";
 
@@ -55,29 +56,42 @@ export default function UsersAdmin() {
   const [q, setQ] = useState("");
   const [role, setRole] = useState("");
   const [open, setOpen] = useState(null);
+  const [deleting, setDeleting] = useState(null);
   const { data, loading, error, reload } = useApi(`/admin/users?q=${encodeURIComponent(q)}&role=${role}&skip=${skip}&limit=25`, { items: [], roles: [], total: 0 });
   const { data: pk } = useApi("/admin/packages", []);
-  const { run } = useAction();
+  const { busy, run } = useAction();
   const paid = (Array.isArray(pk) ? pk : []).filter((p) => p.price > 0);
   const items = Array.isArray(data?.items) ? data.items : [];
+  const deleteMember = async () => {
+    if (!deleting || busy) return;
+    const url = "/admin/users/" + encodeURIComponent(deleting.user_id);
+    if (!await run("delete", url, undefined, "Member deleted")) return;
+    setDeleting(null);
+    if (items.length === 1 && skip > 0) setSkip(Math.max(0, skip - 25));
+    else reload();
+  };
   const columns = [
     { key: "user", label: "User", hideMobile: true, render: (u) => <div><div className="font-semibold">{u.phone || u.email || u.user_id}</div><div className="text-xs text-zinc-400">{u.name || "—"}</div></div> },
-    { key: "role", label: "Role", render: (u) => <Select value={u.role} onChange={async (e) => { if (await run("patch", `/admin/users/${u.user_id}/role`, { role: e.target.value }, "Role updated")) reload(); }} options={data.roles || []} className="!py-1.5 !w-28" aria-label={"Role for " + (u.name || u.user_id)} data-testid={`role-${u.user_id}`} /> },
+    { key: "role", label: "Role", render: (u) => <Badge>{u.role}</Badge> },
     { key: "premium", label: "Premium", render: (u) => (u.subscriptions.length ? <span className="text-sm">{u.subscriptions[0].package}<span className="block text-xs text-zinc-400">until {fmtDate(u.subscriptions[0].expires_at)}</span></span> : <span className="text-zinc-400">—</span>) },
     { key: "state", label: "State", render: (u) => <Badge>{u.disabled ? "disabled" : "active"}</Badge> },
     { key: "joined", label: "Joined", className: "whitespace-nowrap", render: (u) => fmtDate(u.created_at) },
   ];
   const actions = (u) => (<>
     <Btn tone="ghost" size="sm" onClick={() => setOpen(u)} data-testid={`manage-user-${u.user_id}`}>Manage</Btn>
-    <Btn tone={u.disabled ? "ghost" : "red"} size="sm" onClick={async () => { if (await run("patch", `/admin/users/${u.user_id}/status`, { disabled: !u.disabled }, u.disabled ? "Account enabled" : "Account disabled")) reload(); }} data-testid={`disable-btn-${u.user_id}`}>{u.disabled ? "Enable" : "Disable"}</Btn>
+    <Btn tone="ghost" size="sm" disabled={busy} onClick={async () => { if (await run("patch", `/admin/users/${u.user_id}/status`, { disabled: !u.disabled }, u.disabled ? "Account enabled" : "Account disabled")) reload(); }} data-testid={`disable-btn-${u.user_id}`}>{u.disabled ? "Enable" : "Disable"}</Btn>
+    {u.role === "member" && u.can_delete !== false && (
+      <Btn tone="red" size="sm" disabled={busy} data-testid={`delete-user-${u.user_id}`}
+        onClick={() => setDeleting(u)}><Trash2 size={14} aria-hidden />Delete</Btn>
+    )}
   </>);
   return (
     <div data-testid="admin-users">
-      <PageHead eyebrow="Members" title="Users" sub="Search members, change roles, and give or remove premium." />
+      <PageHead eyebrow="Members" title="Users" sub="Search members and manage premium access." />
       <Card title={`${data?.total ?? 0} users`}>
         <div className="grid grid-cols-1 sm:grid-cols-[1fr_200px] gap-2 mb-4">
           <div className="relative"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" /><Input placeholder="Search phone, email or name" value={q} onChange={(e) => { setSkip(0); setQ(e.target.value); }} className="!pl-9" data-testid="users-search" /></div>
-          <Select value={role} onChange={(e) => { setSkip(0); setRole(e.target.value); }} options={[["", "All roles"], "admin", "editor", "member"]} data-testid="users-role-filter" />
+          <Select value={role} onChange={(e) => { setSkip(0); setRole(e.target.value); }} options={[["", "All roles"], "admin", "member"]} data-testid="users-role-filter" />
         </div>
         {error ? <Btn onClick={reload}>Retry users</Btn> : loading ? <Skeleton /> : items.length ? (
           <DataList rows={items} columns={columns} rowKey={(u) => u.user_id} testidPrefix="user-row" actions={actions}
@@ -88,6 +102,24 @@ export default function UsersAdmin() {
       <Sheet open={!!open} title="Manage member" onClose={() => setOpen(null)} testid="user-sheet">
         {open && <Detail u={open} packages={paid} reload={reload} close={() => setOpen(null)} />}
       </Sheet>
+      <Dialog.Root open={!!deleting} onOpenChange={value => { if (!value && !busy) setDeleting(null); }}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm" />
+          <Dialog.Content className="oa-admin !min-h-0 fixed z-[61] top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100%-2rem)] max-w-sm max-h-[90dvh] overflow-y-auto rounded-2xl border border-white/15 p-5 shadow-2xl" data-testid="delete-user-dialog">
+            <Dialog.Title className="font-display font-bold text-xl">Delete member?</Dialog.Title>
+            <div className="my-3 font-semibold break-all">{deleting?.phone || deleting?.email || deleting?.user_id}</div>
+            <Dialog.Description className="text-sm leading-relaxed text-zinc-300">
+              This permanently removes the Odds Arena profile and notifications, signs the member out and ends premium access. Payment and audit records stay on file. This cannot be undone.
+            </Dialog.Description>
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <Btn tone="ghost" disabled={busy} onClick={() => setDeleting(null)}>Cancel</Btn>
+              <Btn tone="red" disabled={busy} onClick={deleteMember} data-testid="confirm-delete-user">
+                <Trash2 size={15} aria-hidden />{busy ? "Deleting…" : "Delete member"}
+              </Btn>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </div>
   );
 }
