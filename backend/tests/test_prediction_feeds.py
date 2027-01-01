@@ -42,7 +42,7 @@ def test_missing_football_stats_use_complete_recent_samples_only(api_client, iso
     kick = datetime.fromisoformat(date).replace(hour=12, tzinfo=timezone.utc)
     looked_up = []
 
-    async def fetch(path, params, cache_ttl):
+    async def fetch(client, path, params, cache_ttl):
         if path == "/league-list":
             return {"data": [{"name": "Primera División", "country": "Argentina", "season": [{"id": 99}]}]}
         if path == "/lastx":
@@ -73,7 +73,7 @@ def test_upcoming_football_spans_leagues_dates_and_pages(api_client, isolated, m
     today = core.now().astimezone(server.TZ).date()
     calls = []
 
-    async def fetch(path, params, cache_ttl):
+    async def fetch(client, path, params, cache_ttl):
         if path == "/league-list":
             return {"data": [{"name": name, "country": country, "season": [{"id": i}]}
                              for i, name, country in [(1, "Premiership", "Scotland"),
@@ -120,7 +120,7 @@ def test_separate_feeds_and_calendar(api_client, monkeypatch):
     cdn = "https://cdn.footystats.org/img/"
     images = {}
 
-    async def fetch(path, params, cache_ttl):
+    async def fetch(client, path, params, cache_ttl):
         if path == "/league-list":
             return {"data": [{"name": "League", "image": cdn + "competitions/league.png", "season": [{"id": 3}]}]}
         assert path == "/todays-matches"
@@ -180,3 +180,29 @@ def test_separate_feeds_and_calendar(api_client, monkeypatch):
     assert final["away_logo"] == nba + "nba/500/scoreboard/away.png"
     assert final["league_logo"] == event["league_logo"]
     assert all(r["result"] == "pending" for r in api_client.get(f"/api/predictions?date={date}").json()["items"])
+
+
+def test_home_preview_order_limit_and_access(api_client, isolated, monkeypatch):
+    day = (core.now().astimezone(server.TZ).date() + timedelta(days=1)).isoformat()
+
+    async def seed():
+        for idx, league in enumerate("AABBCDEF"):
+            await isolated.predictions.insert_one({
+                "id": str(idx), "league": league, "sport": "football", "status": "published",
+                "date": day, "kickoff": f"{day}T1{idx}:00:00+00:00", "result": "pending",
+                "secret": core.seal({"pick": "2", "highlights": ["Analysis"]}),
+            })
+
+    asyncio.run(seed())
+    path = "/api/predictions?sport=football&upcoming=true&days_ahead=2&preview=true"
+    guest = api_client.get(path, headers={"Accept-Encoding": "gzip"})
+    assert guest.headers["content-encoding"] == "gzip"
+    assert guest.headers["cache-control"] == "private, no-store"
+    assert [row["id"] for row in guest.json()["items"]] == list("024567")
+    for row in guest.json()["items"]:
+        assert_premium_preview(row)
+    monkeypatch.setattr(server, "active_sports", AsyncMock(return_value={"football"}))
+    paid = api_client.get(path)
+    assert paid.headers["cache-control"] == "private, no-store"
+    assert all(row["pick"] == "2" for row in paid.json()["items"])
+    assert api_client.get("/api/predictions?preview=true").status_code == 400

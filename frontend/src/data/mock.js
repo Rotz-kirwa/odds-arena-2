@@ -1,6 +1,6 @@
 // Sample content (MOCK) — replace with live data later
 export const IMG = {
-  hero: "/assets/hero.jpg",
+  hero: "/assets/hero.webp",
   footballer: "/assets/footballer.jpg",
   basketballer: "/assets/basketballer.jpg",
   ball: "/assets/card-football.jpg",

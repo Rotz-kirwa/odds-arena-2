@@ -6,14 +6,18 @@ import { QueryIdentity } from "../admin/lib/client";
 import { AuthAvailable, PhoneAuth } from "../components/auth/ClerkAuthProvider";
 import { api, setTokenGetter } from "./api";
 
-const MeCtx = createContext({ signedIn: false, loaded: true, unavailable: true });
+const guest = { signedIn: false, loaded: true, unavailable: true };
+const MeCtx = createContext(guest);
 export const useMe = () => useContext(MeCtx);
 
 export function MeProvider({ children }) {
   const available = useContext(AuthAvailable);
-  const { onfon } = useContext(PhoneAuth);
+  const { onfon, pending } = useContext(PhoneAuth);
   if (available) return <ClerkSession>{children}</ClerkSession>;
-  return onfon ? <Session isLoaded>{children}</Session> : children;
+  if (onfon) return <Session isLoaded>{children}</Session>;
+  return <QueryIdentity.Provider value={pending ? null : "anonymous"}>
+    <MeCtx.Provider value={pending ? { loaded: false, signedIn: false } : guest}>{children}</MeCtx.Provider>
+  </QueryIdentity.Provider>;
 }
 
 function ClerkSession({ children }) {
@@ -68,7 +72,7 @@ function Session({ children, isSignedIn, getToken, isLoaded, userId, sessionId, 
     return () => clearTimeout(timer);
   }, [expiry, refetch]);
   const identity = [userId || me?.user_id, sessionId, me?.role, me?.sports?.join()].join("/");
-  return <QueryIdentity.Provider value={identity}>
+  return <QueryIdentity.Provider value={isLoading ? null : identity}>
     <MeCtx.Provider value={{ me, signedIn: !!isSignedIn || phoneSignedIn, phoneSession: phoneSignedIn, signOut, signingOut, loaded: isLoaded && !isLoading, reload: refetch, error: isError,
       needsMobile: !!isSignedIn && error?.response?.status === 409 }}>
       {ready && children}

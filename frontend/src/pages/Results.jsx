@@ -4,19 +4,26 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import { useApi, dayLabel } from "../lib/api";
-import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
-import { CheckCircle2, XCircle, TrendingUp } from "lucide-react";
+import { CheckCircle2, XCircle } from "lucide-react";
+import AccuracyTrend from "../components/AccuracyTrend";
 import { LeagueBadge, Reveal, Matchup, ConfidenceRing, SectionEyebrow } from "../components/Bits";
 import { StreakBadge } from "../components/StreakBadge";
 
 const FILTERS = [["all", "All"], ["won", "Won"], ["lost", "Lost"], ["football", "Football"], ["basketball", "Basketball"], ["jackpots", "Jackpots"], ["basketball-jackpots", "Basketball jackpots"]];
+
+const TARGETS = [
+  { id: "won", label: "Matches won", target: "5,000", color: "text-green" },
+  { id: "lost", label: "Max. losses", target: "50", color: "text-red-400" },
+  { id: "avg-odds", label: "Average daily odds", target: "10", color: "text-white" },
+  { id: "roi", label: "ROI target (30d)", target: "+95%", color: "text-green" },
+];
 
 export default function ResultsPage() {
   const [params, setParams] = useSearchParams();
   const f = FILTERS.find(([id]) => id === params.get("filter"))?.[0] || "all";
   const [skip, setSkip] = useState(0);
   const { data, loading, error, reload } = useApi(`/results?filter=${f}&skip=${skip}&limit=25`, { items: [] });
-  const { data: s, error: statsError, reload: retryStats } = useApi("/stats", null);
+  const { data: s, loading: statsLoading, error: statsError, reload: retryStats } = useApi("/stats", null);
   const list = Array.isArray(data?.items) ? data.items : [];
   const trend = s?.trend || [];
   return (
@@ -25,35 +32,31 @@ export default function ResultsPage() {
       <h1 className="font-display font-black uppercase text-[34px] sm:text-6xl tracking-tight mt-4 overflow-hidden">
         <motion.span className="block" initial={{ y: "100%" }} animate={{ y: 0 }} transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}>Our <span className="text-green">Results</span></motion.span>
       </h1>
-      <p className="text-zinc-300 mt-3 max-w-lg">The last 30 Nairobi calendar days of published football and basketball results. ROI assumes one unit per pick with recorded decimal odds ({s?.priced ?? "—"} picks).</p>
+      <section className="mt-6" aria-labelledby="results-targets">
+        <h2 id="results-targets" className="flex items-center gap-3 text-xs uppercase tracking-[.14em] font-bold text-zinc-200">
+          Performance targets <span className="h-px bg-white/20 flex-1" />
+        </h2>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mt-3">
+          {TARGETS.map(({ id, label, target, color }, i) => (
+            <Reveal key={id} delay={i * 0.06}>
+              <div className="panel p-3.5 sm:p-5 h-full" data-testid={`results-stat-${id}`}>
+                <div className={`font-display text-3xl sm:text-4xl font-bold ${color}`}>{target}</div>
+                <h3 className="mt-1.5 text-xs sm:text-sm text-zinc-300">{label}</h3>
+              </div>
+            </Reveal>
+          ))}
+        </div>
+      </section>
+      <p className="text-zinc-400 text-sm mt-4">These figures are goals. Returns are never guaranteed.</p>
       {statsError && <button className="oa-chip mt-3" onClick={retryStats}>Retry statistics</button>}
       <StreakBadge streak={s?.streak} />
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mt-10">
-        {[["Won", s?.won ?? "—", "text-green"], ["Lost", s?.lost ?? "—", "text-red-500"], ["Avg. odds", s?.avg_odds ?? "—", "text-white"], ["ROI (30d)", s?.roi == null ? "—" : `${s.roi >= 0 ? "+" : ""}${s.roi}%`, (s?.roi ?? 0) >= 0 ? "text-green" : "text-red-500"]].map(([l, v, c], i) => (
-          <Reveal key={l} delay={i * 0.06}><div className="panel p-5" data-testid={`results-stat-${l.toLowerCase().replace(/[^a-z]+/g, "-")}`}><div className="text-sm text-zinc-400">{l}</div><div className={`font-display text-3xl sm:text-4xl font-bold mt-2 ${c}`}>{v}</div></div></Reveal>
-        ))}
-      </div>
-
       <div className="grid lg:grid-cols-[1fr_300px] gap-5 mt-5">
-        <Reveal className="panel p-5 sm:p-6">
-          <div className="flex items-center justify-between"><span className="font-display font-bold text-lg flex items-center gap-2"><TrendingUp className="text-green" size={20} />Accuracy trend</span><span className="text-sm text-zinc-400">30 days</span></div>
-          <div className="h-56 mt-4" data-testid="accuracy-chart">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={trend}>
-                <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#2edb4b" stopOpacity={0.45} /><stop offset="100%" stopColor="#2edb4b" stopOpacity={0} /></linearGradient></defs>
-                <XAxis dataKey="day" stroke="#8a948f" fontSize={12} tickLine={false} axisLine={false} />
-                <YAxis domain={[0, 100]} stroke="#8a948f" fontSize={12} tickLine={false} axisLine={false} width={30} />
-                <Tooltip contentStyle={{ background: "#0d1310", border: "1px solid #1f2b24", borderRadius: 8 }} />
-                <Area type="monotone" dataKey="acc" stroke="#2edb4b" strokeWidth={2.5} fill="url(#g)" />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        </Reveal>
+        <AccuracyTrend trend={trend} status={statsError ? "Recorded accuracy unavailable." : statsLoading ? "Loading results…" : ""} />
         <Reveal className="panel p-6 flex flex-col items-center justify-center text-center">
           {s?.accuracy != null ? <ConfidenceRing value={s.accuracy} size={130} stroke={8} label="30 days" /> : <span>Awaiting results</span>}
           <div className="font-semibold mt-4">Overall Accuracy</div>
-          <div className="text-sm text-zinc-400 mt-1">{s?.settled ?? "—"} predictions settled</div>
+          <div className="text-sm text-zinc-400 mt-1">{s?.settled ?? "—"} {s?.settled === 1 ? "prediction" : "predictions"} settled</div>
         </Reveal>
       </div>
 

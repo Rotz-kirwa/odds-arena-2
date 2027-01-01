@@ -22,20 +22,26 @@ export const PhoneAuth = createContext({ onfon: false, phone_session: false });
 
 export default function ClerkAuthProvider({ children }) {
   const navigate = useNavigate();
-  const [config, setConfig] = useState(null);
-
+  const [config, setConfig] = useState(() => window.oaInitialConfig ?? null);
 
   useEffect(() => {
+    if (config) {
+      delete window.oaInitialConfig;
+      delete window.oaConfigRequest;
+      return;
+    }
     let cancelled = false;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 4000);
-    fetch(apiOrigin + "/api/clerk/config", { signal: controller.signal, credentials: "include" })
-      .then(r => r.json()).then(cfg => { if (!cancelled) setConfig(cfg); })
+    const request = window.oaConfigRequest ?? fetch(apiOrigin + "/api/clerk/config", {
+      signal: controller.signal, credentials: "include",
+    }).then(r => r.json());
+    request.then(cfg => { if (!cancelled) setConfig(cfg); })
       .catch(() => { if (!cancelled) setConfig({ enabled: false }); });
     return () => { cancelled = true; clearTimeout(timer); controller.abort(); };
-  }, []);
+  }, [config]);
 
-  if (!config) return <div className="p-6 text-green" role="status">Loading Odds Arena…</div>;
+  if (!config) return <PhoneAuth.Provider value={{ pending: true }}>{children}</PhoneAuth.Provider>;
   const phoneAuth = {
     ...config,
     activatePhone: () => setConfig(current => ({

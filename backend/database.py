@@ -159,7 +159,8 @@ class Query:
     def select(self, count=None):
         n = self.maximum if count is None else min(count, self.maximum or count)
         limit = "" if n is None else f" LIMIT {int(n)}"
-        return f"SELECT body FROM {self.table.name} WHERE {self.filter.sql}{self.order}{limit} OFFSET {self.offset}"
+        columns = "body - 'secret' AS body" if self.projection and self.projection.get("secret") == 0 else "body"
+        return f"SELECT {columns} FROM {self.table.name} WHERE {self.filter.sql}{self.order}{limit} OFFSET {self.offset}"
 
     async def to_list(self, count=None):
         async with self.table.db.connection() as conn:

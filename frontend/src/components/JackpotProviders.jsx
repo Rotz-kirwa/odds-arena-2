@@ -14,6 +14,7 @@ function prizeLabel(prize) {
 }
 
 export const providerPath = (id) => id ? `/jackpots?provider=${id}` : "/jackpots";
+export const providerPreviews = "/jackpots/providers?include_upcoming=true";
 
 const tabColors = {
   sportpesa: "bg-[#1149ac] text-white",
@@ -36,7 +37,7 @@ export const ProviderTabs = ({ selected }) => (
 );
 
 export default function JackpotProviders() {
-  const { data, loading, error } = useApi("/jackpots/providers", {});
+  const { data, loading, error } = useApi(providerPreviews, {});
   return (
     <section className="mt-6" aria-labelledby="jackpot-heading" data-testid="home-jackpots">
       <div className="flex items-center justify-between mb-3 sm:mb-4">
@@ -53,13 +54,16 @@ export default function JackpotProviders() {
               aria-label={`View ${name} jackpots`}
               className={`jackpot-provider jackpot-provider--${id} group`}>
               <h3 className="jackpot-provider__brand">
-                <img src={logo} alt={name} />
+                <img src={logo} loading="lazy" decoding="async" fetchPriority="low" alt={name} />
               </h3>
               <div className="min-w-0 py-3">
                 {ticket ? <>
                   <p className="text-sm font-bold truncate text-white">{ticket.name}</p>
                   {ticket.prize && <p className="text-base font-display font-bold tabular-nums leading-tight">{prizeLabel(ticket.prize)}</p>}
-                  <p className="text-xs text-white/80 mt-1">{ticket.games} {ticket.games === 1 ? "game" : "games"}{ticket.closes_at && <> · <span className="inline-block">Closes {fmtDateTime(ticket.closes_at)}</span></>}</p>
+                  <p className="text-xs text-white/80 mt-1">{ticket.games} {ticket.games === 1 ? "game" : "games"}
+                    {ticket.scheduled ? <> · <span className="inline-block">Opens {fmtDateTime(ticket.opens_at)}</span></>
+                      : ticket.closes_at && <> · <span className="inline-block">Closes {fmtDateTime(ticket.closes_at)}</span></>}
+                  </p>
                 </> : <p className="text-sm font-medium text-white/85">
                   {loading ? "Checking tickets…" : error ? "View tickets" : "No open ticket yet"}
                 </p>}

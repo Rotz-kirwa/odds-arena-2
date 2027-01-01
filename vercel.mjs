@@ -13,6 +13,16 @@ export const config = {
   installCommand: "cd frontend && yarn install --frozen-lockfile",
   buildCommand: "cd frontend && NODE_ENV=production BABEL_ENV=production GENERATE_SOURCEMAP=false yarn build",
   outputDirectory: "frontend/build",
+  headers: [
+    { source: "/static/:path*", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
+    ...["assets", "icons", "brand"].map(dir => ({
+      source: "/" + dir + "/:path*",
+      headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=3600" }],
+    })),
+    ...["/sw.js", "/manifest.webmanifest", "/index.html"].map(source => ({
+      source, headers: [{ key: "Cache-Control", value: "no-cache" }],
+    })),
+  ],
   rewrites: [
     { source: "/api/:path*", destination: origin + "/api/:path*" },
     { source: "/([^.]*)", destination: "/index.html" },

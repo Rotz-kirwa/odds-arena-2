@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
 import { authPath, checkoutPath, checkoutPlan } from "../lib/checkout";
 import { useApi } from "../lib/api";
 import { useMe } from "../lib/me";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
-import { PayDialog } from "./PayDialog";
+const PayDialog = lazy(() => import("./PayDialog").then(m => ({ default: m.PayDialog })));
 
 export function CheckoutLink({ choice, ...props }) {
   const location = useLocation();
@@ -68,5 +68,5 @@ function SelectedPlan({ plan, covered, onClose }) {
   const [alreadyCovered] = useState(covered);
   const location = useLocation();
   if (alreadyCovered) return <Navigate to={checkoutPath(location)} replace state={location.state} />;
-  return <PayDialog plan={plan} onClose={onClose} />;
+  return <Suspense fallback={null}><PayDialog plan={plan} onClose={onClose} /></Suspense>;
 }

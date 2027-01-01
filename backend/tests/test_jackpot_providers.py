@@ -119,5 +119,36 @@ def test_schedule_validation_and_delete(api_client, admin_headers, isolated):
     assert asyncio.run(isolated.audit_logs.find_one({"action": "jackpot.delete", "target": jid}))
 
 
+def test_scheduled_preview_only_shows_fixtures_until_open(api_client, admin_headers, monkeypatch):
+    start = core.now() + timedelta(hours=2)
+    end = start + timedelta(hours=4)
+    for title, offset, status in [("Later", 2, "published"), ("Next", 0, "published"), ("Draft", -1, "draft")]:
+        body = ticket("betika", title, opens_at=(start + timedelta(hours=offset)).isoformat(),
+                      closes_at=end.isoformat(), status=status, result_summary="Private summary")
+        assert api_client.post("/api/admin/jackpots", json=body).is_success
+
+    async def subscribed(_member):
+        return {"jackpots"}
+
+    monkeypatch.setattr(server, "active_sports", subscribed)
+    path = "/api/jackpots?include_upcoming=true"
+    summary = "/api/jackpots/providers?include_upcoming=true"
+    assert api_client.get(path + "&provider=sportpesa").json() == []
+    preview, = api_client.get(path).json()
+    assert preview == api_client.get(path + "&provider=betika").json()[0]
+    assert preview["name"] == "Next" and preview["scheduled"] and preview["locked"]
+    assert preview["fixtures"] == [{"home": "A", "away": "B", "kickoff": ""}]
+    assert not {"secret", "_id", "result_summary", "created_by"}.intersection(preview)
+    assert api_client.get(summary).json()["betika"]["scheduled"]
+    monkeypatch.setattr(server, "now", lambda: start)
+    live, later = api_client.get(path).json()
+    assert not live["locked"] and live["fixtures"][0]["pick"] == "1X"
+    assert later["scheduled"] and later["locked"]
+    assert api_client.get(summary).json()["betika"]["name"] == "Next"
+    monkeypatch.setattr(server, "now", lambda: end)
+    assert api_client.get(path).json() == []
+    assert api_client.get(summary).json() == {}
+
+
 def test_jackpot_delete_requires_admin(api_client):
     assert api_client.delete("/api/admin/jackpots/private").status_code in (401, 403)

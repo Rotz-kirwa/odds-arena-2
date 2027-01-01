@@ -120,3 +120,15 @@ async def test_shared_refresh_lease(isolated, feed):
     await asyncio.gather(*(blog.refresh() for _ in range(4)))
     assert len(feed["calls"]) == 2
     assert await isolated.api_cache.count_documents({"key": blog.KEY}) == 1
+
+
+async def test_same_day_refresh_runs_after_response(isolated, feed):
+    feed["time"] += timedelta(minutes=2)
+    stored = await blog.refresh()
+    feed["time"] += timedelta(minutes=31)
+    calls = len(feed["calls"])
+    tasks = blog.BackgroundTasks()
+    assert (await blog.news(tasks))["updated"] == stored["updated"]
+    assert len(feed["calls"]) == calls
+    await tasks()
+    assert len(feed["calls"]) == calls + 1

@@ -67,7 +67,7 @@ async def payhero(method: str, path: str, **kw) -> dict:
 async def channel_id() -> int:
     st = await get_settings()
     cid = st.get("payhero_channel_id") or os.environ.get("PAYHERO_CHANNEL_ID")
-    if not str(cid).isdigit() or int(cid) <= 0:
+    if cid is None or not str(cid).isdigit() or int(cid) <= 0:
         raise HTTPException(503, "Payments are not configured yet")
     return int(cid)
 
@@ -83,7 +83,7 @@ def verified_code(status, price, phone, channel, order=None):
                  and Decimal(str(status["amount"])) == Decimal(price)
                  and normalize_phone(str(status["phone_number"])) == normalize_phone(phone)
                  and str(status.get("channel_id", channel)) == str(channel)
-                 and re.fullmatch(r"[A-Z0-9]{8,12}", code))
+                 and re.fullmatch(r"[A-Z0-9]{8,12}", code) is not None)
         if order:
             valid = valid and status.get("reference") == order["reference"] and (
                 not status.get("external_reference") or str(status["external_reference"]) == order["id"])
@@ -93,7 +93,7 @@ def verified_code(status, price, phone, channel, order=None):
             when = datetime.fromisoformat(status["transaction_date"])
             merchant = os.getenv("PAYHERO_MERCHANT")
             valid = valid and timedelta(minutes=-5) <= now() - when <= timedelta(hours=24) and (
-                status.get("channel_id") is not None or (merchant and status.get("merchant") == merchant))
+                status.get("channel_id") is not None or (bool(merchant) and status.get("merchant") == merchant))
     except (KeyError, InvalidOperation, ValueError, TypeError, AttributeError):
         valid = False
     if not valid:
@@ -224,7 +224,7 @@ async def methods(member: dict = Depends(current_member)):
     # PayHero omits the channel from its transaction-status response.
     manual = None
     try:
-        normalize_phone(member.get("phone"))
+        normalize_phone(member.get("phone") or "")
         manual = {"type": channel["type"]}
         if os.getenv("PAYHERO_MERCHANT") and channel["short_code"]:
             manual.update(short_code=channel["short_code"], account_number=channel["account_number"])

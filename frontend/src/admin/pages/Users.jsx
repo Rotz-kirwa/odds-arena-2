@@ -58,7 +58,7 @@ export default function UsersAdmin() {
   const [open, setOpen] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const { data, loading, error, reload } = useApi(`/admin/users?q=${encodeURIComponent(q)}&role=${role}&skip=${skip}&limit=25`, { items: [], roles: [], total: 0 });
-  const { data: pk } = useApi("/admin/packages", []);
+  const { data: pk } = useApi(open ? "/admin/packages" : null, []);
   const { busy, run } = useAction();
   const paid = (Array.isArray(pk) ? pk : []).filter((p) => p.price > 0);
   const items = Array.isArray(data?.items) ? data.items : [];

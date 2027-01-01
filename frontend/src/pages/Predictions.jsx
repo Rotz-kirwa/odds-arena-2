@@ -241,7 +241,7 @@ function Fixtures({ ids, toggle, me }) {
               {fullCalendar ? "Show next 3 days" : "Full calendar"}
             </button>
           </div>}
-          <div id="fixtures" className="space-y-3">
+          <div id="fixtures" className={busy ? "space-y-3 min-h-[70svh]" : "space-y-3"} aria-busy={busy}>
             {busy ? <p className="panel p-8" role="status">Loading {sport} predictions…</p> :
               error ? <div role="alert" className="panel p-6 text-center">Couldn’t load predictions. <button className="text-green" onClick={reload}>Retry</button></div> :
               !rows.length ? <div className="panel p-8 text-center text-zinc-300 text-sm" data-testid="predictions-empty">

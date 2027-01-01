@@ -1,10 +1,12 @@
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { motion, useScroll, useTransform, useMotionValue, useSpring } from "framer-motion";
 import Marquee from "react-fast-marquee";
-import { ArrowRight, Target, Shield, Trophy, CalendarDays, Brain, LineChart, Lock } from "lucide-react";
+import { ArrowRight, Target, CalendarDays, Brain, LineChart, Lock } from "lucide-react";
+import HeroContent from "../components/HeroContent";
+import { prefetchPredictions } from "../lib/routes";
 import { IMG } from "../data/mock";
-import { useApi, dayLabel, leaguePreview, predictionSources, timeOf } from "../lib/api";
+import { useApi, dayLabel, predictionSources, timeOf } from "../lib/api";
 import { useMe } from "../lib/me";
 import { LeagueBadge, Matchup, Reveal } from "../components/Bits";
 import { SportBadge, toneOf } from "../components/SportIcons";
@@ -12,27 +14,22 @@ import JackpotProviders from "../components/JackpotProviders";
 import { TrustBar, CtaBanner } from "../components/Layout";
 
 const ease = [0.22, 1, 0.36, 1];
-const Line = ({ children, i, className = "" }) => (
-  <span className="block overflow-hidden pb-1">
-    <motion.span className={`block ${className}`} initial={{ y: "105%" }} animate={{ y: 0 }} transition={{ duration: 1, delay: 0.15 + i * 0.13, ease }}>{children}</motion.span>
-  </span>
-);
-
 const FloatCard = ({ className, delay, children, testid }) => (
   <motion.div data-testid={testid} initial={{ opacity: 0, y: 20, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 0.8, delay, ease }} className={`absolute glass rounded-xl ${className}`}>
     <div className="float-y" style={{ animationDelay: `${delay}s` }}>{children}</div>
   </motion.div>
 );
 
-const TARGETS = [
-  [Target, "95%", "Accuracy", "accuracy"],
-  [Shield, "2K", "Picks settled / mo", "settled-picks"],
-  [Trophy, "15K", "Lifetime wins", "won"],
-];
-
 const Hero = () => {
   const { signedIn, loaded } = useMe();
-  const { data: stats } = useApi("/stats", null);
+  const [wide, setWide] = useState(() => window.matchMedia("(min-width: 1024px)").matches);
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 1024px)");
+    const resize = () => setWide(media.matches);
+    media.addEventListener("change", resize);
+    return () => media.removeEventListener("change", resize);
+  }, []);
+  const { data: stats } = useApi(wide ? "/stats" : null, null);
   const ref = useRef(null);
   const { scrollYProgress } = useScroll({ target: ref, offset: ["start start", "end start"] });
   const imgY = useTransform(scrollYProgress, [0, 1], [0, 120]);
@@ -44,43 +41,8 @@ const Hero = () => {
 
   return (
     <section ref={ref} onMouseMove={onMove} onMouseLeave={() => { mx.set(0); my.set(0); }} className="relative grain overflow-hidden" data-testid="home-hero" style={{ perspective: desk ? 1400 : undefined }}>
-      <motion.div style={desk ? { y: imgY, rotateX: rx, rotateY: ry } : undefined} className="absolute inset-y-0 right-[-35%] sm:right-[-10%] lg:right-0 w-[120%] sm:w-[85%] lg:w-[64%]">
-        <motion.img initial={{ scale: 1.15, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 1.8, ease }} src={IMG.hero} alt="Footballer, trophy and basketballer in green arena light" className="w-full h-full object-cover object-center img-fade-l opacity-60 sm:opacity-80 lg:opacity-100" />
-      </motion.div>
-      <div className="absolute inset-0 bg-gradient-to-r from-[#050807] via-[#050807]/70 lg:via-[#050807]/20 to-transparent" />
-      <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-[#050807] to-transparent" />
-
-      <div className="relative max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-10 pt-12 sm:pt-16 lg:pt-20 pb-10 sm:pb-14 lg:pb-24 sm:min-h-[600px] lg:min-h-[640px]">
-        <h1 className="font-display font-black uppercase tracking-tight leading-[0.95] text-[min(9.6vw,76px)] max-w-[760px]">
-          <Line i={0}>AI-POWERED</Line>
-          <Line i={1} className="text-green">PREDICTIONS.</Line>
-          <Line i={2}>SMARTER PICKS.</Line>
-        </h1>
-        <motion.p initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.7, duration: 0.8 }} className="mt-5 sm:mt-6 text-zinc-200 text-[15px] sm:text-lg max-w-[460px] leading-relaxed">
-          Advanced AI. Deep match analysis. Data-driven football, basketball and jackpot predictions.
-        </motion.p>
-        <motion.section aria-labelledby="hero-targets" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.85, duration: 0.8 }} className="mt-6 max-w-[500px]">
-          <h2 id="hero-targets" className="flex items-center gap-3 text-xs uppercase tracking-[.14em] font-bold text-zinc-200 mb-3">
-            Performance targets <span className="h-px bg-white/20 flex-1" />
-          </h2>
-          <div className="grid grid-cols-[1fr_1.3fr_1fr] gap-1 sm:flex sm:gap-10 rounded-xl bg-black/45 sm:bg-transparent py-2 sm:py-0">
-            {TARGETS.map(([Icon, value, label, id]) => (
-              <div key={id} data-testid={`hero-stat-${id}`} className="flex flex-col sm:flex-row items-center gap-1 sm:gap-3 text-center sm:text-left">
-                <Icon className="text-green shrink-0 w-5 h-5 sm:w-7 sm:h-7" aria-hidden="true" strokeWidth={1.6} />
-                <div><div className="font-display text-xl sm:text-2xl font-bold text-green">{value}</div><div className="text-xs sm:text-sm text-zinc-300">{label}</div></div>
-              </div>
-            ))}
-          </div>
-        </motion.section>
-        <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1, duration: 0.8 }} className="mt-7 sm:mt-9 grid grid-cols-2 sm:flex gap-3 sm:gap-4 max-w-[460px]">
-          {loaded ? (
-            <Link to={signedIn ? "/results" : "/join"} data-testid={signedIn ? "hero-results-btn" : "hero-join-btn"}
-              className="btn-green rounded-lg px-3 sm:px-10 py-3.5 sm:py-4 text-[15px] sm:text-[17px] whitespace-nowrap inline-flex items-center justify-center gap-2 sm:gap-6">
-              {signedIn ? "View results" : "Join Now"} <ArrowRight size={20} aria-hidden />
-            </Link>
-          ) : <span aria-hidden className="rounded-lg bg-white/5 sm:w-44" />}
-          <Link to="/predictions" data-testid="hero-view-predictions-btn" className="inline-flex items-center justify-center rounded-lg bg-[#ffda29] hover:bg-[#ffe55c] text-[#151205] font-bold px-2 sm:px-9 py-3.5 sm:py-4 text-sm min-[360px]:text-[15px] sm:text-[17px] whitespace-nowrap transition-colors active:scale-[.97]">View Predictions</Link>
-        </motion.div>
+      <HeroContent Artwork={motion.div} artStyle={desk ? { y: imgY, rotateX: rx, rotateY: ry } : undefined}
+        loaded={loaded} signedIn={signedIn} prefetch={prefetchPredictions}>
         {stats?.settled > 0 && <FloatCard testid="hero-card-accuracy" delay={1} className="hidden lg:block right-12 bottom-14 p-5 w-64">
           <Link to="/results" className="block">
             <span className="text-xs tracking-widest text-zinc-300">30-DAY RECORD</span>
@@ -89,7 +51,7 @@ const Hero = () => {
             <span className="text-green mt-4 block text-sm">Explore results →</span>
           </Link>
         </FloatCard>}
-      </div>
+      </HeroContent>
     </section>
   );
 };
@@ -107,7 +69,7 @@ const SportCards = () => (
       return (
         <Reveal key={s.t} delay={i * 0.1} className="min-w-0">
           <motion.div whileHover={{ y: -3 }} whileTap={{ scale: 0.98 }} className="panel relative overflow-hidden h-full lg:p-6 lg:min-h-[212px] group" data-testid={`sport-card-${s.icon}`}>
-            <img src={s.img} alt="" className="mx-auto w-full max-w-[168px] h-[clamp(60px,18vw,96px)] object-cover img-vignette lg:absolute lg:right-[-10%] lg:top-0 lg:h-full lg:w-[60%] lg:max-w-none lg:opacity-70 transition-transform duration-1000 lg:group-hover:scale-110" />
+            <img src={s.img.replace(".jpg", "-480.webp")} loading="lazy" decoding="async" fetchPriority="low" alt="" className="mx-auto w-full max-w-[168px] h-[clamp(60px,18vw,96px)] object-cover img-vignette lg:absolute lg:right-[-10%] lg:top-0 lg:h-full lg:w-[60%] lg:max-w-none lg:opacity-70 transition-transform duration-1000 lg:group-hover:scale-110" />
             <div className="relative hidden lg:flex gap-4">
               <SportBadge kind={s.icon} tone={s.tone} size={60} />
               <div className="max-w-[60%]">
@@ -153,8 +115,8 @@ const EditorialMarquee = () => (
 );
 
 const TopMatches = () => {
-  const { data } = useApi("/predictions?sport=football&upcoming=true&days_ahead=2", null);
-  const list = leaguePreview(data?.items || []).slice(0, 6).map(p => ({ ...p, time: timeOf(p.kickoff) }));
+  const { data } = useApi("/predictions?sport=football&upcoming=true&days_ahead=2&preview=true", null);
+  const list = (data?.items || []).slice(0, 6).map(p => ({ ...p, time: timeOf(p.kickoff) }));
   return (
   <Reveal className="panel p-4 sm:p-8" data-testid="top-matches">
     <div className="flex items-center justify-between pb-4 sm:pb-5 border-b border-white/10">
@@ -231,7 +193,7 @@ export default function HomePage() {
       <div className="max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-10 -mt-4 relative">
         <SportCards />
         <JackpotProviders />
-        <div className="mt-6"><TopMatches /></div>
+        <div className="mt-6" style={{ contentVisibility: "auto", containIntrinsicSize: "auto 860px" }}><TopMatches /></div>
       </div>
       <EditorialMarquee />
       <div className="max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-10">

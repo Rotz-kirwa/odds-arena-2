@@ -94,18 +94,24 @@ async def overview(member: dict = Depends(ADMIN)):
                                          "left(body->>'created_at',10), count(*)", "GROUP BY 1"))
     days = [(now() - timedelta(days=i)).date().isoformat() for i in range(29, -1, -1)]
     acc = {}
+    totals = await db.predictions.report({"date": period, "result": {"$in": ["won", "lost"]}, **visible()},
+        "body->>'sport' AS sport, count(*) FILTER (WHERE body->>'result'='won') AS wins, count(*) AS settled",
+        "GROUP BY 1")
+    by_sport = {r["sport"]: (r["wins"], r["settled"] - r["wins"]) for r in totals}
     for sp in ("football", "basketball"):
-        w = await db.predictions.count_documents({"sport": sp, "result": "won", "date": period, **visible()})
-        losses = await db.predictions.count_documents({"sport": sp, "result": "lost", "date": period, **visible()})
+        w, losses = by_sport.get(sp, (0, 0))
         acc[sp] = {"won": w, "lost": losses, "accuracy": round(w / (w + losses) * 100) if w + losses else None}
+    statuses = ("success", "queued", "failed")
+    payments = dict(await db.payments.report({"created_at": {"$gte": since}, "status": {"$in": list(statuses)}},
+                                             "body->>'status', count(*)", "GROUP BY 1"))
     out = {
         "users": await db.users.count_documents(IN_ENV),
         "awaiting_access": await db.payments.count_documents({"status": "success", "$or": [{"activated": {"$ne": True}}, {"fulfillment": "review"}]}),
-        "active_subscribers": len(await db.subscriptions.distinct("user_id", {**active_filter()})),
+        "active_subscribers": (await db.subscriptions.report(active_filter(), "count(DISTINCT body->'user_id')"))[0][0],
         "predictions_today": await db.predictions.count_documents({"date": end.isoformat(), **visible()}),
         "pending_results": await db.predictions.count_documents({"result": "pending", "kickoff": {"$lt": now_iso()}, **visible()}),
         "accuracy": acc, "signups": [{"day": d[5:], "n": signups.get(d, 0)} for d in days],
-        "payments_by_status": {s: await db.payments.count_documents({"status": s, "created_at": {"$gte": since}}) for s in ("success", "queued", "failed")},
+        "payments_by_status": {s: payments.get(s, 0) for s in statuses},
     }
     if member["role"] == "admin":
         out.update({"revenue_30d": sum(rev_by_day.values()), "revenue": [{"day": d[5:], "ksh": rev_by_day.get(d, 0)} for d in days],

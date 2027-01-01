@@ -2,6 +2,21 @@
 @tailwind components;
 @tailwind utilities;
 
+@font-face {
+  font-family: "Archivo";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("./fonts/archivo.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Figtree";
+  font-style: normal;
+  font-weight: 300 900;
+  font-display: swap;
+  src: url("./fonts/figtree.woff2") format("woff2");
+}
+
 @layer base {
   :root {
     --background: 160 14% 3%;
@@ -97,6 +112,14 @@ html.lenis, html.lenis body { height: auto; }
   }
   .matchup__vs { padding-inline: 6px; align-self: center; }
 }
+@keyframes mobile-nav-enter {
+  from { opacity: 0; transform: translateX(20px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mobile-nav-link { animation: mobile-nav-enter 280ms ease-out backwards; }
+}
+
 @keyframes unlock-picks-slide {
   0%, 100% { transform: translateX(0); }
   50% { transform: translateX(-7px); }

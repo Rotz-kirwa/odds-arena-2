@@ -169,3 +169,13 @@ class TestAdminFlow:
         r = api_client.get(f"{BASE}/api/admin/audit", headers=admin_headers)
         assert r.status_code == 200
         assert "items" in r.json()
+
+
+def test_shared_cache_only_for_public_anonymous_reads(api_client):
+    for url in ["/api/stats", "/api/packages", "/api/announcements", "/api/posts"]:
+        assert api_client.get(url).headers["cache-control"].startswith("public, max-age=")
+        for headers in ({"Cookie": "preference=test"}, {"Authorization": "Bearer dummy"}):
+            assert api_client.get(url, headers=headers).headers["cache-control"] == "private, no-store"
+    for url in ["/api/clerk/config", "/api/me", "/api/me/payments", "/api/jackpots",
+                "/api/predictions", "/api/predictions?days_ahead=-1"]:
+        assert api_client.get(url).headers["cache-control"] == "private, no-store"

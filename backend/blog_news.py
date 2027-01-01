@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, BackgroundTasks, HTTPException
 
 from core import db, new_id, now
 
@@ -121,10 +121,15 @@ def merge(stories, stamp):
     return output
 
 
-async def refresh() -> dict:
+async def refresh(background_tasks: BackgroundTasks | None = None) -> dict:
     stamp = now()
     old = await db.api_cache.find_one({"key": KEY}) or {}
     if old.get("refresh_after", "") > stamp.isoformat():
+        return old
+    if (background_tasks is not None and old.get("stories") and old.get("updated")
+            and datetime.fromisoformat(old["updated"]).astimezone(EAT).date() == stamp.astimezone(EAT).date()):
+        if (old.get("busy_until") or "") <= stamp.isoformat():
+            background_tasks.add_task(refresh)
         return old
     lease = new_id()
     async with db.transaction() as conn:
@@ -152,8 +157,8 @@ async def refresh() -> dict:
 
 
 @router.get("/news")
-async def news():
-    data = await refresh()
+async def news(background_tasks: BackgroundTasks = None):  # type: ignore[assignment]
+    data = await refresh(background_tasks)
     if not data.get("updated"):
         raise HTTPException(503, "News is temporarily unavailable. Please try again shortly.")
     stamp = now()

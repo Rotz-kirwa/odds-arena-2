@@ -17,6 +17,9 @@ def respond(route):
     if u.path == "/admin-test.js":
         route.fulfill(path=ROOT.parent / "node_modules/.cache/arena-browser/admin.js")
         return
+    if u.path.endswith(".admin.js"):
+        route.fulfill(path=ROOT.parent / "node_modules/.cache/arena-browser" / Path(u.path).name)
+        return
     if u.path == "/admin-test.css":
         route.fulfill(path=Path(__file__).resolve().parents[1] / "frontend/src/admin/admin.css")
         return
@@ -73,6 +76,44 @@ def respond(route):
     route.fulfill(path=asset if asset.is_file() else ROOT / "index.html")
 
 
+def home_startup(browser):
+    page = browser.new_page(viewport={"width": 390, "height": 850})
+    page.set_default_timeout(6000)
+    page.route("**/*", respond)
+    entry, config, calls = [], [], []
+    page.route("**/static/js/main.*.js", lambda route: entry.append(route))
+    page.route("**/api/clerk/config", lambda route: config.append(route))
+    page.on("request", lambda r: calls.append(r.url))
+    page.add_init_script("if (location.pathname === '/') sessionStorage.setItem('oa:tab-route', '/sign-up')")
+    page.goto(ORIGIN + "/", wait_until="commit")
+    page.locator("#home-preview h1").wait_for()
+    assert page.evaluate("sessionStorage.getItem('oa:tab-route')") is None
+    assert page.get_by_test_id("hero-view-predictions-btn").get_attribute("href") == "/predictions"
+    assert page.get_by_test_id("bottom-nav-jackpots").get_attribute("href") == "/jackpots"
+    page.wait_for_function('document.querySelector("script[src*=\'main.\']") !== null')
+    for _ in range(50):
+        if entry and config:
+            break
+        page.wait_for_timeout(20)
+    assert len(entry) == len(config) == 1
+    respond(entry[0])
+    page.get_by_test_id("nav-mobile-menu-btn").click()
+    page.get_by_test_id("mobile-link-predictions").wait_for()
+    assert not page.locator("#home-preview").count()
+    assert not page.get_by_test_id("hero-join-btn").count()
+    assert not any("/api/predictions?" in url for url in calls)
+    with page.expect_request("**/api/predictions?*"):
+        config[0].fulfill(json={"enabled": False})
+    page.get_by_test_id("hero-join-btn").wait_for()
+    assert page.get_by_test_id("mobile-menu").is_visible()
+    assert len([url for url in calls if "/api/predictions?" in url]) == 1
+    assert calls.count(ORIGIN + "/api/clerk/config") == 1
+    assert ORIGIN + "/api/stats" not in calls
+    assert not any("/api/pay/" in url or url.endswith("/ai") for url in calls)
+    page.close()
+    print("Home links before script load and navigation during a slow session check passed")
+
+
 def smoke(browser, width):
     page = browser.new_page(viewport={"width": width, "height": 850}, reduced_motion="reduce")
     page.set_default_timeout(4500)
@@ -119,7 +160,7 @@ def smoke(browser, width):
         heading = page.locator("h1").first.inner_text()
         page.reload()
         page.locator("h1").first.wait_for()
-        assert page.url == ORIGIN + url
+        assert page.url == ORIGIN + url, (width, url, page.url)
         assert page.locator("h1").first.inner_text() == heading
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (url, width)
         if url == "/results":
@@ -273,7 +314,9 @@ def basketball_jackpot(browser):
     page.route("**/api/predictions?*", lambda r: r.fulfill(json={"items": [], "ticket": ticket}))
     page.route("**/api/results?filter=basketball-jackpots*", lambda r: r.fulfill(json={"items": [final], "total": 1}))
     page.goto(ORIGIN + "/jackpots")
-    page.get_by_role("link", name="Daily basketball jackpot", exact=False).click()
+    page.get_by_test_id("jackpots-page").wait_for()
+    assert not page.get_by_text("Daily basketball jackpot", exact=False).count()
+    page.goto(ORIGIN + "/predictions?sport=basketball")
     card = page.get_by_test_id("basketball-ticket")
     assert "3.58" in card.inner_text() and "21%" in card.inner_text()
     assert "checkout=jackpots" in card.get_by_text("Unlock jackpot picks").get_attribute("href")
@@ -306,7 +349,10 @@ def direct_checkout(browser):
 
     ticket = "/jackpots?provider=betika"
     page.goto(ORIGIN + ticket)
-    page.get_by_test_id("jackpot-ticket-unlock").click()
+    unlock_all = page.get_by_role("link", name="Unlock all the jackpots")
+    assert unlock_all.get_attribute("href") == ticket + "&checkout=jackpots"
+    assert page.get_by_test_id("jackpot-ticket-unlock").get_attribute("href") == unlock_all.get_attribute("href")
+    unlock_all.click()
     page.get_by_label("Mobile number").fill("0712345678")
     page.get_by_role("button", name="Send code").click()
     page.get_by_label("Verification code").fill("123456")
@@ -318,6 +364,10 @@ def direct_checkout(browser):
     page.wait_for_url(ORIGIN + ticket)
 
     page.route("**/api/clerk/config", lambda r: r.fulfill(json={"enabled": False, "onfon": True, "phone_session": True}))
+    unlock_all.click()
+    checkout.get_by_text("Jackpot Premium Package", exact=False).wait_for()
+    page.keyboard.press("Escape")
+    page.wait_for_url(ORIGIN + ticket)
     for sport, price in [("football", 50), ("basketball", 40)]:
         match = {"id": "game", "sport": sport, "locked": True, "league": "Cup", "home": "North",
                  "away": "South", "kickoff": "2027-01-01T12:00:00Z"}
@@ -370,6 +420,7 @@ def direct_checkout(browser):
     page.goto(ORIGIN + ticket + "&checkout=jackpots")
     page.wait_for_url(ORIGIN + ticket)
     assert checkout.count() == 0
+    assert unlock_all.count() == 0
     assert not charges
     page.close()
     print("Direct checkout passed")
@@ -468,6 +519,7 @@ def restart_preview(browser):
 if __name__ == "__main__":
     with sync_playwright() as pw:
         chrome = pw.chromium.launch(executable_path=os.getenv("CHROME_BIN"))
+        home_startup(chrome)
         admin_ticket_schedule(chrome)
         basketball_jackpot(chrome)
         direct_checkout(chrome)

@@ -1,9 +1,11 @@
 import asyncio
 from contextlib import asynccontextmanager, suppress
 import hmac
+import json
+from time import monotonic
 import logging
 import os
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -15,6 +17,7 @@ load_dotenv(ROOT_DIR / ".env")
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request  # noqa: E402
 from fastapi.responses import JSONResponse  # noqa: E402
 from starlette.middleware.cors import CORSMiddleware  # noqa: E402
+from starlette.middleware.gzip import GZipMiddleware  # noqa: E402
 
 import deep_analysis  # noqa: E402
 import scoreboard  # noqa: E402
@@ -141,6 +144,8 @@ async def seed():
 @asynccontextmanager
 async def lifespan(app):
     await db.start()
+    app.state.stats_lock = asyncio.Lock()
+    app.state.stats_snapshot = None
     tasks = []
     try:
         await migrate()
@@ -168,17 +173,42 @@ async def lifespan(app):
 app = FastAPI(title="Odds Arena API", lifespan=lifespan)
 api = APIRouter(prefix="/api")
 
+# Only identity-independent GETs are eligible for shared caching.
+PUBLIC_TTL = {"/api/stats": 15, "/api/announcements": 15, "/api/posts": 30,
+              "/api/blog/news": 30, "/api/packages": 15}
+COMPRESS = {*PUBLIC_TTL, "/api/results", "/api/predictions", "/api/jackpots", "/api/jackpots/providers"}
+
+
+class ReadCompression(GZipMiddleware):
+    async def __call__(self, scope, receive, send):
+        if scope.get("method") == "GET" and scope.get("path") in COMPRESS:
+            await super().__call__(scope, receive, send)
+        else:
+            await self.app(scope, receive, send)
+
+
+app.add_middleware(ReadCompression, minimum_size=1024, compresslevel=4)
+
 
 @app.middleware("http")
 async def global_limit(request: Request, call_next):
     if request.url.path.startswith("/api/") and not request.url.path.startswith(("/api/cron", "/api/pay/", "/api/__clerk")):
         if not await hit(f"global:{client_ip(request)}", 300, 60):
-            return JSONResponse({"detail": "Too many requests"}, status_code=429)
+            return JSONResponse({"detail": "Too many requests"}, status_code=429,
+                                headers={"Cache-Control": "private, no-store"})
     try:
-        return await call_next(request)
+        response = await call_next(request)
     except Exception:
         log.error("Unhandled API error on %s", request.scope.get("route", "unknown"))
-        return JSONResponse({"detail": "Something went wrong"}, status_code=500)
+        response = JSONResponse({"detail": "Something went wrong"}, status_code=500)
+    ttl = PUBLIC_TTL.get(request.url.path)
+    if (ttl and request.method == "GET" and response.status_code == 200
+            and "authorization" not in request.headers and "cookie" not in request.headers
+            and "set-cookie" not in response.headers):
+        response.headers["Cache-Control"] = f"public, max-age={ttl}, s-maxage={ttl}"
+    elif not request.url.path.startswith("/api/__clerk/"):
+        response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 def today() -> str:
@@ -241,13 +271,28 @@ async def posts():
     return await db.posts.find({"published": True}, {"_id": 0, "created_by": 0}).sort("created_at", -1).to_list(50)
 
 
+async def football_preview(query: dict, sports: set):
+    # Match the site's leaguePreview order and return only the six homepage rows.
+    columns = "body" if "football" in sports else "body - 'secret' AS body"
+    rows = await db.predictions.report(query, columns, """
+        ORDER BY body->'date',
+          (row_number() OVER (
+              PARTITION BY body->'date', coalesce(body->>'country',''), coalesce(body->>'league','')
+              ORDER BY body->'kickoff', pk) > 1),
+          body->'kickoff', pk LIMIT 6""")
+    return {"items": [view_prediction(json.loads(row["body"]), sports) for row in rows]}
+
+
 @api.get("/predictions")
 async def predictions(request: Request, sport: str = Query("football"), day: str | None = Query(None, alias="date"),
-                      upcoming: bool = False, days_ahead: int = Query(FOOTBALL_MAX_DAYS, ge=0, le=FOOTBALL_MAX_DAYS)):
+                      upcoming: bool = False, days_ahead: int = Query(FOOTBALL_MAX_DAYS, ge=0, le=FOOTBALL_MAX_DAYS),
+                      preview: bool = False):
     if sport not in ("football", "basketball", "all"):
         raise HTTPException(400, "Unknown sport")
     if upcoming and (day or sport != "football"):
         raise HTTPException(400, "Upcoming football cannot be combined with a date or another sport")
+    if preview and not upcoming:
+        raise HTTPException(400, "Preview requires upcoming football")
     member = await optional_member(request)
     sports = await active_sports(member)
     d = day or today()
@@ -258,9 +303,13 @@ async def predictions(request: Request, sport: str = Query("football"), day: str
     q = {"date": d, **published}
     if upcoming:
         q = {**published, "date": {"$gte": d, "$lte": end}, "result": "pending", "kickoff": {"$gt": now_iso()}}
+        if preview:
+            return await football_preview({**q, "sport": "football"}, sports)
     selected = {"$in": ["football", "basketball"]} if sport == "all" else sport
-    items = await db.predictions.find({**q, "sport": selected}, {"_id": 0}).sort("kickoff", 1).to_list(None)
-    counts = {s: await db.predictions.count_documents({**q, "sport": s}) for s in ("football", "basketball")}
+    projection = {"_id": 0} if sports else {"_id": 0, "secret": 0}
+    items = await db.predictions.find({**q, "sport": selected}, projection).sort("kickoff", 1).to_list(None)
+    counts = {s: sum(p["sport"] == s for p in items) if sport in ("all", s)
+              else await db.predictions.count_documents({**q, "sport": s}) for s in ("football", "basketball")}
     counts["jackpots"] = await db.jackpots.count_documents(published_jackpots(now()))
     nxt = None
     if not items and not upcoming:
@@ -312,39 +361,71 @@ async def jackpot_ai(jid: str, request: Request):
     return await deep_analysis.analyse(f"jackpot:{jid}", {"fixtures": fixtures}, deep_analysis.ticket_breakdown(view))
 
 
+async def upcoming_jackpots(stamp: datetime, provider: JackpotProvider | None = None):
+    """Preview the next published round per provider without reading premium content."""
+    previews: dict[str, dict] = {}
+    query = {"status": "published", "opens_at": {"$gt": stamp.astimezone(timezone.utc).isoformat()},
+             "provider": provider or {"$in": list(JACKPOT_PROVIDERS)},
+             "fixtures": {"$elemMatch": {"outcome": "pending"}}}
+    fields = {k: 1 for k in ("id", "name", "provider", "tier", "prize", "opens_at", "closes_at", "fixtures")}
+    fields["_id"] = 0
+    async for ticket in db.jackpots.find(query, fields).sort("opens_at", 1):
+        key = ticket["provider"]
+        if key in previews:
+            continue
+        fixtures = [{k: f.get(k) for k in ("home", "away", "kickoff")} for f in ticket["fixtures"]]
+        previews[key] = {**ticket, "fixtures": fixtures, "scheduled": True, "locked": True}
+        if provider or len(previews) == len(JACKPOT_PROVIDERS):
+            break
+    return previews
+
+
 @api.get("/jackpots/providers")
-async def jackpot_providers():
-    """Homepage previews only include public details of the next open round."""
-    previews = {}
+async def jackpot_providers(include_upcoming: bool = False):
+    """Prefer open tickets, falling back to a scheduled preview when requested."""
+    previews: dict[str, dict] = {}
     stamp = now()
-    for provider in JACKPOT_PROVIDERS:
-        query = {"provider": provider, **published_jackpots(stamp), "fixtures": {"$elemMatch": {"outcome": "pending"}}}
-        fields = {"id": 1, "name": 1, "prize": 1, "closes_at": 1, "fixtures": 1, "_id": 0}
-        undated = None
-        async for ticket in db.jackpots.find(query, fields).sort("closes_at", 1):
-            if not ticket.get("closes_at"):
-                undated = ticket
+    query = {**published_jackpots(stamp), "provider": {"$in": list(JACKPOT_PROVIDERS)},
+             "fixtures": {"$elemMatch": {"outcome": "pending"}}}
+    if include_upcoming:
+        query.pop("opens_at")
+    rows = await db.jackpots.report(query, """
+        body->>'provider' AS provider, body->>'id' AS id, body->>'name' AS name,
+        body->>'prize' AS prize, body->>'opens_at' AS opens_at, body->>'closes_at' AS closes_at,
+        jsonb_array_length(body->'fixtures') AS games""",
+        "ORDER BY nullif(body->>'closes_at','') ASC NULLS LAST, pk")
+    for row in rows:
+        card = dict(row)
+        provider = card.pop("provider")
+        opening = card.pop("opens_at")
+        current = previews.get(provider)
+        if current and not current.get("scheduled"):
+            continue
+        try:
+            if card["closes_at"] and datetime.fromisoformat(card["closes_at"]) <= stamp:
                 continue
-            try:
-                if datetime.fromisoformat(ticket["closes_at"]) > stamp:
-                    previews[provider] = ticket
-                    break
-            except (TypeError, ValueError):
-                continue
-        if provider not in previews and undated:
-            previews[provider] = undated
-    return {key: {"id": t["id"], "name": t["name"], "prize": t.get("prize"), "closes_at": t.get("closes_at"),
-                  "games": len(t["fixtures"])} for key, t in previews.items()}
+            if opening and datetime.fromisoformat(opening) > stamp:
+                if not include_upcoming or (current and current["opens_at"] <= opening):
+                    continue
+                card.update(scheduled=True, opens_at=opening)
+        except (TypeError, ValueError):
+            continue
+        previews[provider] = card
+    return previews
 
 
 @api.get("/jackpots")
-async def jackpots(request: Request, provider: JackpotProvider | None = None):
+async def jackpots(request: Request, provider: JackpotProvider | None = None, include_upcoming: bool = False):
     sports = await active_sports(await optional_member(request))
-    query = published_jackpots(now())
+    stamp = now()
+    query = published_jackpots(stamp)
     if provider:
         query["provider"] = provider
     items = await db.jackpots.find(query, {"_id": 0}).sort("closes_at", -1).to_list(20)
-    return [view_jackpot(j, sports) for j in items]
+    tickets = [view_jackpot(j, sports) for j in items]
+    if include_upcoming:
+        tickets.extend((await upcoming_jackpots(stamp, provider)).values())
+    return tickets
 
 
 @api.get("/results")
@@ -376,8 +457,16 @@ async def results(f: str = Query("all", alias="filter"), limit: int = Query(50, 
 
 
 @api.get("/stats")
-async def stats():
-    return await statistics(today())
+async def stats(request: Request):
+    state = request.app.state
+    async with state.stats_lock:
+        day = today()
+        snapshot = state.stats_snapshot
+        if snapshot and snapshot[0] == day and snapshot[1] > monotonic():
+            return snapshot[2]
+        result = await statistics(day)
+        state.stats_snapshot = (day, monotonic() + 10, result)
+        return result
 
 
 async def job_fetch():

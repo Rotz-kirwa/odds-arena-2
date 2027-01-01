@@ -116,6 +116,12 @@ let webpackConfig = {
     },
     configure: (webpackConfig) => {
 
+      // The production template controls when the entry scripts run.
+      if (!isDevServer) {
+        const html = webpackConfig.plugins.find(plugin => plugin.constructor.name === "HtmlWebpackPlugin");
+        html.options.inject = false;
+      }
+
       // Add ignored patterns to reduce watched directories
         webpackConfig.watchOptions = {
           ...webpackConfig.watchOptions,

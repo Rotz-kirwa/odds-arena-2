@@ -182,12 +182,18 @@ async def refresh():
                 continue
     async with db.transaction() as conn:
         await db.lock(conn, "scoreboard-import")
+        fixtures = await db.predictions.find(
+            {"sport": "basketball", "kickoff": {"$in": sorted({p["kickoff"] for p in candidates.values()})}},
+            {"home": 1, "away": 1, "kickoff": 1}).to_list(None) if candidates else []
+        seen = {(p.get("home"), p.get("away"), p.get("kickoff")) for p in fixtures}
         for doc in candidates.values():
             # Never rewrite a published forecast with later odds or override a staff pick.
-            if await db.predictions.find_one({k: doc[k] for k in ("home", "away", "kickoff", "sport")}):
+            key = (doc["home"], doc["away"], doc["kickoff"])
+            if key in seen:
                 continue
             await db.predictions.update_one({"source": "espn", "external_id": doc["external_id"]},
                                             {"$setOnInsert": doc}, upsert=True)
+            seen.add(key)
         await basketball_ticket.settle(finals)
         await basketball_ticket.publish(candidates)
         result = {"at": now_iso(), "boards": sum(b is not None for b in boards), "qualified": len(candidates)}

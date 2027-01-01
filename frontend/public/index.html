@@ -5,9 +5,32 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="theme-color" content="#050807" />
         <meta name="description" content="Odds Arena — Sports predictions for football, basketball and jackpots. Predict. Analyze. Win." />
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-        <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800;900&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet" />
+        <link rel="preload" href="<%= require('../src/fonts/archivo.woff2') %>" as="font" type="font/woff2" crossorigin />
+        <script>
+            if (location.pathname === "/") {
+                const hero = document.createElement("link");
+                hero.rel = "preload";
+                hero.as = "image";
+                hero.type = "image/webp";
+                hero.fetchPriority = "high";
+                hero.imageSrcset = "/assets/hero-768.webp 768w, /assets/hero.webp 1264w";
+                hero.imageSizes = "(max-width: 639px) 120vw, (max-width: 1023px) 85vw, 64vw";
+                document.head.appendChild(hero);
+            }
+        </script>
+        <% if (!process.env.REACT_APP_BACKEND_URL || process.env.REACT_APP_BACKEND_URL === '/') { %>
+        <script>
+            // Start the same-origin session check alongside the bundle. Never persist it.
+            (() => {
+                const controller = new AbortController();
+                const timer = setTimeout(() => controller.abort(), 4000);
+                window.oaConfigRequest = fetch("/api/clerk/config", { credentials: "include", signal: controller.signal })
+                    .then(response => response.json()).catch(() => ({ enabled: false }))
+                    .then(config => (window.oaInitialConfig = config))
+                    .finally(() => clearTimeout(timer));
+            })();
+        </script>
+        <% } %>
         <link rel="icon" type="image/png" sizes="32x32" href="%PUBLIC_URL%/icons/favicon-32.png" />
         <link rel="icon" type="image/svg+xml" sizes="any" href="%PUBLIC_URL%/favicon.svg" />
         <link rel="apple-touch-icon" sizes="180x180" href="%PUBLIC_URL%/icons/apple-touch-icon.png" />
@@ -28,11 +51,17 @@
         <title>Odds Arena | AI Football, Basketball & Jackpot Predictions</title>
         <script>window.addEventListener("error",function(e){if(e.error instanceof DOMException&&e.error.name==="DataCloneError"&&e.message&&e.message.includes("PerformanceServerTiming")){e.stopImmediatePropagation();e.preventDefault()}},true);</script>
         <% if (process.env.NODE_ENV === 'production') { %>
-        <script src="https://assets.emergent.sh/scripts/emergent-main.js"></script>
+        <script async fetchpriority="low" src="https://assets.emergent.sh/scripts/emergent-main.js"></script>
+        <% } %>
+        <% if (process.env.NODE_ENV === 'production') { %>
+        <%= htmlWebpackPlugin.tags.headTags.filter(tag => tag.tagName !== "script").join("") %>
         <% } %>
     </head>
     <body>
         <noscript>You need to enable JavaScript to run this app.</noscript>
+        <% if (process.env.NODE_ENV === 'production') { %>
+        <template id="home-template"><%= require('../src/homePreview.jsx').default %></template>
+        <% } %>
         <div id="root">
             <!-- React replaces this fallback on startup. HTML may arrive before the connection drops. -->
             <div id="startup-retry" hidden style="background:#050807;color:white;text-align:center;min-height:100vh;padding:24vh 20px 0;font:16px/1.5 system-ui">
@@ -45,9 +74,25 @@
         <script>
             (() => {
                 const fallback = document.getElementById("startup-retry");
+                const home = document.getElementById("home-template");
+                if (home && location.pathname === "/") {
+                    let resuming = false;
+                    try {
+                        const embedded = self !== top;
+                        const reload = performance.getEntriesByType("navigation")[0]?.type === "reload";
+                        const key = embedded ? "oa:preview-route" : "oa:tab-route";
+                        // A visitor can reload Home before React records the new route.
+                        if (!embedded && !reload) sessionStorage.removeItem(key);
+                        resuming = !location.search && !location.hash && (embedded || reload)
+                            && sessionStorage.getItem(key);
+                    } catch {}
+                    if (!resuming) fallback.before(home.content);
+                }
+                home?.remove();
                 const retry = () => location.reload();
                 function showRetry() {
                     if (!fallback.isConnected || !fallback.hidden) return;
+                    document.getElementById("home-preview")?.remove();
                     fallback.hidden = false;
                     fallback.querySelector("button").onclick = retry;
                     window.addEventListener("online", () => { if (fallback.isConnected) retry(); }, { once: true });
@@ -59,6 +104,24 @@
                 }, true);
             })();
         </script>
+        <% if (process.env.NODE_ENV === 'production') { %>
+        <script>
+            // Let the public links and hero paint before evaluating the application.
+            (() => {
+                const load = () => {
+                    for (const src of <%= JSON.stringify(htmlWebpackPlugin.files.js) %>) {
+                        const script = document.createElement("script");
+                        script.async = false;
+                        script.src = src;
+                        document.head.appendChild(script);
+                    }
+                };
+                if (document.getElementById("home-preview") && self === top && !document.hidden) {
+                    requestAnimationFrame(() => requestAnimationFrame(load));
+                } else load();
+            })();
+        </script>
+        <% } %>
         <!--
       This HTML file is a template.
       If you open it directly in the browser, you will see an empty page.
@@ -95,6 +158,7 @@
                             "text/javascript"),
                             (p.crossOrigin = "anonymous"),
                             (p.async = !0),
+                            (p.fetchPriority = "low"),
                             (p.src =
                                 s.api_host.replace(
                                     ".i.posthog.com",

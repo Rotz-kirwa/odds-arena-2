@@ -11,7 +11,7 @@ def visible():
 def published_jackpots(stamp, *, include_closed=False):
     """Ticket windows are UTC, inclusive at opening and exclusive at closing."""
     at = stamp.astimezone(timezone.utc).isoformat()
-    query = {"status": "published", "opens_at": {"$not": {"$gt": at}}}
+    query: dict = {"status": "published", "opens_at": {"$not": {"$gt": at}}}
     if not include_closed:
         query["$or"] = [{"closes_at": None}, {"closes_at": ""}, {"closes_at": {"$gt": at}}]
     return query

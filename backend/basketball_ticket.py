@@ -97,7 +97,7 @@ async def settle(finals):
                 leg["result"] = "won" if satisfies(leg["pick"], home, away) else "lost"
         if not changed:
             continue
-        updates = {"secret": seal({"legs": legs})}
+        updates: dict = {"secret": seal({"legs": legs})}
         results = {leg["result"] for leg in legs}
         if "pending" not in results:
             updates["result"] = "lost" if "lost" in results else "won" if "won" in results else "void"

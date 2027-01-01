@@ -1,47 +1,28 @@
-import { useEffect, useState } from "react";
-import { Outlet, useLocation, NavLink, Link } from "react-router-dom";
-import Lenis from "lenis";
-import { Home, FileText, Trophy, BarChart3, User, ShieldCheck, Zap, Lock, Headphones, CircleDollarSign, Users, ArrowRight, Pause, Play } from "lucide-react";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { Outlet, useLocation, Link } from "react-router-dom";
+import { ShieldCheck, Zap, Lock, Headphones, CircleDollarSign, Users, ArrowRight, Pause, Play } from "lucide-react";
 import { motion } from "framer-motion";
+import BottomNav from "./BottomNav";
 import { Navbar } from "./Navbar";
-import { Checkout } from "./Checkout";
 import { Logo } from "./Logo";
 import { InstallNotice } from "./InstallApp";
 import { Reveal } from "./Bits";
 import { useApi } from "../lib/api";
 import { useMe } from "../lib/me";
 
+const Checkout = lazy(() => import("./Checkout").then(m => ({ default: m.Checkout })));
 let lenis;
 const useSmooth = () => {
   const { pathname } = useLocation();
   useEffect(() => {
     if (window.matchMedia("(pointer: coarse), (prefers-reduced-motion: reduce)").matches) return undefined;
-    lenis = new Lenis({ duration: 1.1, smoothWheel: true });
-    let id;
-    const raf = (t) => { lenis.raf(t); id = requestAnimationFrame(raf); };
-    id = requestAnimationFrame(raf);
-    return () => { cancelAnimationFrame(id); lenis.destroy(); lenis = null; };
+    let cancelled = false;
+    import("lenis").then(({ default: Lenis }) => {
+      if (!cancelled) lenis = new Lenis({ duration: 1.1, smoothWheel: true, autoRaf: true });
+    }).catch(() => { /* Native scrolling remains available. */ });
+    return () => { cancelled = true; lenis?.destroy(); lenis = null; };
   }, []);
   useEffect(() => { if (lenis) lenis.scrollTo(0, { immediate: true }); else window.scrollTo(0, 0); }, [pathname]);
-};
-
-const BottomNav = () => {
-  const items = [["Home", "/", Home], ["Predictions", "/predictions", FileText], ["Jackpots", "/jackpots", Trophy], ["Results", "/results", BarChart3], ["Profile", "/account", User]];
-  return (
-    <nav className="md:hidden fixed bottom-0 inset-x-0 z-50 bg-[#070b09]/90 backdrop-blur-xl border-t border-white/[0.07] grid grid-cols-5 px-1 pb-[env(safe-area-inset-bottom)]" data-testid="mobile-bottom-nav">
-      {items.map(([l, to, Icon]) => (
-        <NavLink key={l} to={to} end={to === "/"} data-testid={`bottom-nav-${l.toLowerCase()}`} className={({ isActive }) => `relative flex flex-col items-center gap-1 pt-2.5 pb-2 text-[11px] font-medium transition-colors active:scale-90 ${isActive ? "text-green" : "text-zinc-400"}`}>
-          {({ isActive }) => (
-            <>
-              {isActive && <motion.span layoutId="bottom-pill" className="absolute top-0 h-[3px] w-8 rounded-full bg-[var(--green)] shadow-[0_0_12px_var(--green)]" />}
-              <span className={`flex items-center justify-center w-11 h-7 rounded-full transition-colors ${isActive ? "bg-[var(--green)]/12" : ""}`}><Icon size={21} strokeWidth={isActive ? 2.4 : 1.8} /></span>
-              {l}
-            </>
-          )}
-        </NavLink>
-      ))}
-    </nav>
-  );
 };
 
 export const TrustBar = ({ items }) => {
@@ -148,11 +129,11 @@ export default function Layout() {
     <div className="min-h-screen bg-[#050807] text-white overflow-x-clip">
       <Navbar />
       <AnnouncementBar />
-      <main><Outlet /></main>
+      <main><Suspense fallback={<div className="min-h-screen p-8 text-green" role="status">Loading page…</div>}><Outlet /></Suspense></main>
       <Footer compact={pathname === "/blog"} />
-      <BottomNav />
+      <BottomNav Indicator={motion.span} />
       <InstallNotice />
-      {(checkout || payment) && <Checkout choice={checkout} payment={payment} />}
+      {(checkout || payment) && <Suspense fallback={null}><Checkout choice={checkout} payment={payment} /></Suspense>}
     </div>
   );
 }

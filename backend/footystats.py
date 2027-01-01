@@ -23,7 +23,7 @@ class FootyError(Exception):
     pass
 
 
-async def fs_get(path: str, params: dict, cache_ttl: int = 0) -> dict:
+async def fs_get(client: httpx.AsyncClient, path: str, params: dict, cache_ttl: int = 0) -> dict:
     key = os.environ.get("FOOTYSTATS_API_KEY")
     if not key:
         raise FootyError("FOOTYSTATS_API_KEY is not set")
@@ -37,8 +37,7 @@ async def fs_get(path: str, params: dict, cache_ttl: int = 0) -> dict:
         t0 = time.monotonic()
         status, remaining = 0, None
         try:
-            async with httpx.AsyncClient(base_url=BASE, timeout=20) as c:
-                r = await c.get(path, params={**params, "key": key})
+            r = await client.get(path, params={**params, "key": key})
             status = r.status_code
             body = r.json()
             if not isinstance(body, dict) or "data" not in body:
@@ -58,12 +57,13 @@ async def fs_get(path: str, params: dict, cache_ttl: int = 0) -> dict:
             return body
         if status in (400, 401, 403, 404, 429):
             break
-        await asyncio.sleep(min(30, 2 ** attempt + random.random()))
+        if attempt < 3:
+            await asyncio.sleep(min(30, 2 ** attempt + random.random()))
     raise FootyError(last)
 
 
-async def league_names() -> dict:
-    body = await fs_get("/league-list", {"chosen_leagues_only": "true"}, cache_ttl=3600)
+async def league_names(client: httpx.AsyncClient) -> dict:
+    body = await fs_get(client, "/league-list", {"chosen_leagues_only": "true"}, cache_ttl=3600)
     out = {}
     for lg in body.get("data") or []:
         name = lg.get("name") or lg.get("league_name")
@@ -115,8 +115,8 @@ def candidates(m: dict) -> list:
     return out
 
 
-async def last_ten(team_id: int) -> dict | None:
-    body = await fs_get("/lastx", {"team_id": team_id}, cache_ttl=43200)
+async def last_ten(client: httpx.AsyncClient, team_id: int) -> dict | None:
+    body = await fs_get(client, "/lastx", {"team_id": team_id}, cache_ttl=43200)
     stamp = now().timestamp()
     for row in body.get("data") or []:
         if not isinstance(row, dict) or row.get("id") != team_id or row.get("last_x_match_num") != 10:
@@ -184,11 +184,16 @@ def analysis_text(m: dict, best: dict, home: str, away: str) -> str:
 
 async def fetch_and_generate() -> dict:
     """Fetch upcoming fixtures, compute markets and store predictions with probability >= threshold."""
+    async with httpx.AsyncClient(base_url=BASE, timeout=httpx.Timeout(20, connect=5)) as client:
+        return await _generate(client)
+
+
+async def _generate(client: httpx.AsyncClient) -> dict:
     st = await get_settings()
     tz = ZoneInfo(st["footystats_timezone"])
     leagues = {}
     try:
-        leagues = await league_names()
+        leagues = await league_names(client)
     except FootyError as e:
         log.warning("league list failed: %s", e)
     created = skipped = scanned = missing = form_count = 0
@@ -207,9 +212,14 @@ async def fetch_and_generate() -> dict:
         ttl = 1800 if offset <= 3 else 21600
         page, max_page = 1, 1
         while page <= max_page:
-            body = await fs_get("/todays-matches", {"date": day, "timezone": st["footystats_timezone"], "page": page}, cache_ttl=ttl)
+            body = await fs_get(client, "/todays-matches", {"date": day, "timezone": st["footystats_timezone"], "page": page}, cache_ttl=ttl)
             max_page = int((body.get("pager") or {}).get("max_page") or 1)
-            for m in body.get("data") or []:
+            fixtures = body.get("data") or []
+            ids = [str(m["id"]) for m in fixtures if m.get("id") is not None]
+            stored = await db.predictions.find({"source": "footystats", "external_id": {"$in": ids}},
+                                               {"_id": 0, "secret": 0}).to_list(None) if ids else []
+            known = {p["external_id"]: p for p in stored}
+            for m in fixtures:
                 scanned += 1
                 if m.get("status") not in (None, "incomplete") or not m.get("date_unix") or m.get("id") is None:
                     continue
@@ -225,7 +235,7 @@ async def fetch_and_generate() -> dict:
                         try:
                             for team in teams:
                                 if team not in team_form and len(team_form) < 60:
-                                    team_form[team] = await last_ten(team)
+                                    team_form[team] = await last_ten(client, team)
                         except FootyError:
                             form_available = False
                         home_form, away_form = (team_form.get(t) for t in teams)
@@ -266,20 +276,25 @@ async def fetch_and_generate() -> dict:
                     "kickoff": kick.isoformat(), "date": kick.astimezone(tz).date().isoformat(),
                     "market": best["market"], "probability": best["probability"], "tier": "premium",
                     "status": "published" if st["auto_publish"] else "draft", "result": "pending",
-                    "secret": seal({"pick": best["pick"], "label": best["label"], "odds": best["odds"],
-                                    "basis": best["basis"], "analysis": analysis, "highlights": evidence,
-                                    "recent_form": use_form,
-                                    "alternatives": sorted((c for c in cands if c is not best), key=lambda c: -c["probability"])[:3]}),
                     "created_at": now_iso(), "updated_at": now_iso(), "created_by": "footystats",
                 }
                 if (doc["date"], football_pair(doc)) in published:
                     continue
+                fields = ["date", "kickoff", "home", "away", *logos]
+                if lg[0]:
+                    fields.extend(["league", "country"])
+                previous = known.get(doc["external_id"])
+                if previous and (previous.get("staff_edited") or previous.get("result") != "pending"
+                                 or all(previous.get(k) == doc[k] for k in fields)):
+                    continue
+                doc["secret"] = seal({"pick": best["pick"], "label": best["label"], "odds": best["odds"],
+                                    "basis": best["basis"], "analysis": analysis, "highlights": evidence,
+                                    "recent_form": use_form,
+                                    "alternatives": sorted((c for c in cands if c is not best), key=lambda c: -c["probability"])[:3]})
                 res = await db.predictions.update_one({"source": "footystats", "external_id": doc["external_id"]},
                                                       {"$setOnInsert": doc}, upsert=True)
                 if not res.upserted_id:
-                    fields = ["date", "kickoff", "home", "away", "updated_at", *logos]
-                    if lg[0]:
-                        fields.extend(["league", "country"])
+                    fields.append("updated_at")
                     await db.predictions.update_one({"source": "footystats", "external_id": doc["external_id"],
                         "result": "pending", "staff_edited": {"$ne": True}, "kickoff": {"$gt": now_iso()}},
                         {"$set": {k: doc[k] for k in fields}})
@@ -293,6 +308,11 @@ async def fetch_and_generate() -> dict:
 
 
 async def settle_footystats(limit: int = 40) -> dict:
+    async with httpx.AsyncClient(base_url=BASE, timeout=httpx.Timeout(20, connect=5)) as client:
+        return await _settle(client, limit)
+
+
+async def _settle(client: httpx.AsyncClient, limit: int) -> dict:
     from core import unseal
     cutoff = (now() - timedelta(hours=2, minutes=15)).isoformat()
     pending = await db.predictions.find({"source": "footystats", "result": "pending", "kickoff": {"$lt": cutoff}},
@@ -301,7 +321,7 @@ async def settle_footystats(limit: int = 40) -> dict:
     for p in pending:
         await db.predictions.update_one({"id": p["id"]}, {"$set": {"last_check": now_iso()}})
         try:
-            body = await fs_get("/match", {"match_id": p["external_id"]})
+            body = await fs_get(client, "/match", {"match_id": p["external_id"]})
         except FootyError:
             continue
         d = body.get("data") or {}

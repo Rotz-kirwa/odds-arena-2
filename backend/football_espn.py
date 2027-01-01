@@ -123,7 +123,7 @@ async def refresh(*, results_only=False):
                                          "status": "published"}).to_list(None)
     saved = {row["external_id"]: row for row in pending}
     # ESPN's calendar can put an early Nairobi fixture on the preceding US date.
-    boards = set()
+    boards: set[tuple[str, date]] = set()
     if not results_only and enabled():
         first = stamp.astimezone(ZoneInfo("America/New_York")).date()
         boards.update((slug, first + timedelta(days=i)) for slug in LEAGUES for i in range((last - first).days + 1))

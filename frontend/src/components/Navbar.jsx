@@ -9,11 +9,8 @@ import SignOut from "./auth/SignOut";
 import { useMe } from "../lib/me";
 import { useApi } from "../lib/api";
 import { checkoutPath } from "../lib/checkout";
-
-const LINKS = [
-  ["Home", "/"], ["Predictions", "/predictions"], ["Jackpots", "/jackpots"], ["Results", "/results"],
-  ["Pricing", "/pricing"], ["About Us", "/about"], ["News", "/blog"],
-];
+import { prefetchPredictions } from "../lib/routes";
+import { LINKS } from "../lib/navigation";
 
 function PremiumChip({ me }) {
   const location = useLocation();
@@ -40,7 +37,7 @@ const BellBtn = ({ count }) => (
 
 const PredictionsMenu = ({ active }) => (
   <div className="relative group">
-    <NavLink to="/predictions" data-testid="nav-link-predictions" className={`flex items-center gap-1 py-6 ${active ? "text-green" : "text-zinc-200 hover:text-white"}`}>
+    <NavLink to="/predictions" onPointerEnter={prefetchPredictions} onFocus={prefetchPredictions} data-testid="nav-link-predictions" className={`flex items-center gap-1 py-6 ${active ? "text-green" : "text-zinc-200 hover:text-white"}`}>
       Predictions <ChevronDown size={15} className="transition-transform group-hover:rotate-180" />
     </NavLink>
     {active && <motion.span layoutId="nav-underline" className="absolute left-0 right-0 bottom-3 h-[2px] bg-[var(--green)]" />}
@@ -99,9 +96,11 @@ export const Navbar = () => {
             <nav className="px-6 pt-3 pb-12 flex flex-col">
               <div className="ml-auto w-fit max-w-full text-left">
                 {LINKS.map(([label, to], i) => (
-                  <motion.div key={to} initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.04 * i }}>
-                    <Link to={to} onClick={() => setOpen(false)} data-testid={`mobile-link-${label.toLowerCase().replace(" ", "-")}`} className={`block py-3.5 font-display text-3xl font-bold border-b border-white/5 ${isActive(to) ? "text-green" : "text-white"}`}>{label}</Link>
-                  </motion.div>
+                  <Link key={to} to={to} onClick={() => setOpen(false)}
+                    onPointerDown={to === "/predictions" ? prefetchPredictions : undefined}
+                    data-testid={`mobile-link-${label.toLowerCase().replace(" ", "-")}`}
+                    style={{ animationDelay: `${40 * i}ms` }}
+                    className={`mobile-nav-link block py-3.5 font-display text-3xl font-bold border-b border-white/5 ${isActive(to) ? "text-green" : "text-white"}`}>{label}</Link>
                 ))}
               </div>
               <div className="flex items-center gap-3 mt-8">
